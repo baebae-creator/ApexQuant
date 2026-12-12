@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy · ApexQuant</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 20px 80px;
+    background: #0B0E14; color: #E6EAF2;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    line-height: 1.7; font-size: 16px;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .mark { font-weight: 800; font-size: 30px; letter-spacing: -0.5px; }
+  .dot { color: #22C55E; }
+  h1 { font-size: 26px; margin: 28px 0 6px; letter-spacing: -0.3px; }
+  h2 { font-size: 18px; margin: 34px 0 8px; color: #FFFFFF; }
+  h3 { font-size: 15px; margin: 22px 0 4px; color: #22C55E; letter-spacing: .4px; text-transform: uppercase; }
+  p, li { color: #C4CCDA; }
+  ul { padding-left: 20px; }
+  .meta { color: #8A94A6; font-size: 14px; }
+  .box { background: #121722; border: 1px solid #232B3A; border-radius: 14px; padding: 16px 18px; margin: 18px 0; }
+  .box strong { color: #FFFFFF; }
+  a { color: #22C55E; }
+  hr { border: 0; border-top: 1px solid #232B3A; margin: 44px 0; }
+  .lang { color: #8A94A6; font-size: 13px; letter-spacing: .6px; text-transform: uppercase; }
+  footer { margin-top: 40px; color: #8A94A6; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="brand"><span class="mark">AQ<span class="dot">.</span></span> <span class="meta">ApexQuant</span></div>
+  <h1>Privacy Policy</h1>
+  <p class="meta">Effective date: 13 December 2026 · Last updated: 13 December 2026</p>
+
+  <div class="box">
+    <strong>Short version:</strong> ApexQuant is a self-directed quant analysis and paper-trading tool.
+    Your API keys stay on your phone. We do not have a server that receives your keys, your positions or your identity.
+    We do not sell personal data. Nothing in the app is investment advice.
+  </div>
+
+  <h2>1. Who we are</h2>
+  <p>
+    ApexQuant ("the app", "we") is published by BaeBae (individual developer, Republic of Korea).
+    Contact: <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a>.
+  </p>
+
+  <h2>2. What the app does not collect</h2>
+  <ul>
+    <li>No account or sign-up. We do not ask for your name, email, phone number, address, birth date or government ID.</li>
+    <li>No access to contacts, photos, files, SMS, call logs, precise location, microphone or camera.</li>
+    <li>No advertising SDK and no advertising ID. The app contains no ads.</li>
+    <li>No analytics or crash SDK that sends your data to a third party.</li>
+    <li>We do not sell or rent personal data to anyone.</li>
+  </ul>
+
+  <h2>3. Data stored only on your device</h2>
+  <p>
+    The following stay in the app's private storage on your phone and are never uploaded to us:
+  </p>
+  <ul>
+    <li><strong>Broker API keys</strong> you enter yourself (Alpaca, Korea Investment &amp; Securities). They are kept in the operating system's encrypted secure storage (Expo SecureStore / Android Keystore) and are used only to call that broker's own API from your device when you ask the app to read a balance or submit an order.</li>
+    <li><strong>Paper portfolio, watchlist, positions, strategy rules and settings.</strong> ApexQuant's default account is a $100,000 simulated (paper) account; there is no real money in it.</li>
+    <li><strong>Pro entitlement on this device.</strong> The current build unlocks Pro locally and does not charge a card.</li>
+  </ul>
+  <p>Deleting the app deletes this local data. You can also reset the paper account inside Settings.</p>
+
+  <h2>4. Data that leaves your device, and to whom</h2>
+  <h3>Market data (read-only quotes)</h3>
+  <p>
+    To show prices, sparklines and 200-day averages, the app requests public market data directly from
+    Yahoo Finance endpoints from your device, and the chart/quote request contains only the ticker symbols.
+    Those requests are subject to Yahoo's own privacy terms. If the request fails, the app falls back to the
+    offline sample data bundled with the app.
+  </p>
+  <h3>Your broker (only if you connect one)</h3>
+  <p>
+    If you enter your own broker API key, the app sends requests to that broker's official API
+    (for example Alpaca Markets or Korea Investment &amp; Securities) to read your account, positions and to submit
+    the order you confirmed. The request goes from your phone to the broker you chose; it does not pass through us.
+    Your broker's privacy policy governs that data.
+  </p>
+  <h3>Purchases (Google Play)</h3>
+  <p>
+    When subscriptions are enabled, payment is processed by Google Play Billing. Google handles the payment
+    details; we receive only the purchase state needed to unlock Pro. See Google's privacy policy.
+  </p>
+  <p>We do not operate a backend that receives your keys, portfolio, quotes or personal data.</p>
+
+  <h2>5. Permissions the app uses</h2>
+  <ul>
+    <li><strong>Internet</strong> — to fetch market quotes and, if you connect one, to reach your broker's API.</li>
+    <li><strong>Billing (com.android.vending.BILLING)</strong> — declared for Google Play subscriptions. No purchase is made without your action in the Google Play payment sheet.</li>
+  </ul>
+
+  <h2>6. Security</h2>
+  <p>
+    API keys are held in encrypted OS storage and are never written to logs or exported. Network requests use HTTPS.
+    Because keys live only on your device, keep your phone locked and remove the key inside the app (or delete the app)
+    if the phone is lost. Anyone with access to an unlocked device and the app could use the key you entered; ApexQuant
+    requests read and trade scope only for the broker account you connect, never withdrawal scope.
+  </p>
+
+  <h2>7. Children</h2>
+  <p>
+    The app is not directed to children under 18 and is intended for adults who make their own investment decisions.
+    We do not knowingly collect data from children.
+  </p>
+
+  <h2>8. Your choices</h2>
+  <ul>
+    <li>Use the app entirely offline with sample data — no key, no quote request.</li>
+    <li>Remove a broker key at any time in Brokers.</li>
+    <li>Reset the paper account, or uninstall the app to erase all local data.</li>
+    <li>Write to <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a> for any privacy question or request.</li>
+  </ul>
+
+  <h2>9. Changes to this policy</h2>
+  <p>
+    We will update this page when the app's data handling changes and revise the date above. Material changes will be
+    noted in the app's release notes on Google Play.
+  </p>
+
+  <h2>10. Not investment advice</h2>
+  <div class="box">
+    <strong>ApexQuant is a self-directed analysis and simulation tool, not a licensed investment adviser or broker.</strong>
+    It does not manage assets, does not trade on its own discretion, does not recommend securities and does not guarantee
+    returns. Signals, scores and backtests are mathematical output from rules you configure, based on historical data.
+    Markets can lose money, including all of it. You are responsible for every order you place, and you should consult a
+    licensed professional where the law requires it.
+  </div>
+
+  <hr>
+
+  <div class="lang">한국어</div>
+  <h1>개인정보처리방침</h1>
+  <p class="meta">시행일: 2026년 12월 13일 · 최종 수정: 2026년 12월 13일</p>
+
+  <div class="box">
+    <strong>요약:</strong> ApexQuant은 스스로 규칙을 세워 쓰는 퀀트 분석·모의투자 도구입니다.
+    API 키는 사용자의 휴대폰에만 저장되고, 저희가 키·보유 종목·신원을 받는 서버는 없습니다.
+    개인정보를 판매하지 않으며, 앱의 어떤 내용도 투자 자문이 아닙니다.
+  </div>
+
+  <h2>1. 운영자</h2>
+  <p>
+    ApexQuant(이하 "앱")는 대한민국 개인 개발자 BaeBae가 배포합니다.
+    문의: <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a>
+  </p>
+
+  <h2>2. 수집하지 않는 정보</h2>
+  <ul>
+    <li>회원가입이 없습니다. 이름·이메일·전화번호·주소·생년월일·주민등록번호를 묻지 않습니다.</li>
+    <li>연락처·사진·파일·문자·통화기록·정확한 위치·마이크·카메라에 접근하지 않습니다.</li>
+    <li>광고 SDK와 광고 ID를 쓰지 않으며 앱에 광고가 없습니다.</li>
+    <li>사용자 데이터를 외부로 보내는 분석·오류 수집 SDK가 없습니다.</li>
+    <li>개인정보를 누구에게도 판매·대여하지 않습니다.</li>
+  </ul>
+
+  <h2>3. 기기에만 저장되는 정보</h2>
+  <ul>
+    <li><strong>사용자가 직접 입력한 증권사 API 키</strong>(Alpaca, 한국투자증권) — 운영체제의 암호화된 보안 저장소(Expo SecureStore / Android Keystore)에 보관하며, 사용자가 요청할 때 그 증권사 API를 기기에서 직접 호출하는 데에만 씁니다.</li>
+    <li><strong>모의 포트폴리오·관심종목·보유 내역·전략 규칙·설정</strong> — 기본 계좌는 10만 달러 모의(페이퍼) 계좌로 실제 돈이 들어가지 않습니다.</li>
+    <li><strong>이 기기의 Pro 이용 상태</strong> — 현재 빌드는 기기에서만 Pro를 열어 주며 카드 결제를 하지 않습니다.</li>
+  </ul>
+  <p>앱을 삭제하면 이 기기 데이터도 삭제됩니다. 설정에서 모의 계좌를 초기화할 수도 있습니다.</p>
+
+  <h2>4. 기기 밖으로 나가는 정보</h2>
+  <h3>시세 데이터(읽기 전용)</h3>
+  <p>
+    가격·스파크라인·200일 이동평균을 표시하기 위해 공개 시세를 Yahoo Finance API에 기기에서 직접 요청하며,
+    요청에는 종목 코드만 들어갑니다. 해당 요청에는 Yahoo의 개인정보 약관이 적용됩니다.
+    요청이 실패하면 앱에 내장된 오프라인 샘플 데이터로 표시합니다.
+  </p>
+  <h3>사용자가 연결한 증권사(연결한 경우에만)</h3>
+  <p>
+    사용자가 직접 입력한 증권사 API 키가 있으면, 잔고·보유 종목 조회와 사용자가 확인한 주문 전송을 위해
+    그 증권사의 공식 API(예: Alpaca Markets, 한국투자증권)로 요청을 보냅니다. 요청은 기기에서 증권사로 직접 가며
+    저희를 거치지 않습니다. 해당 데이터에는 그 증권사의 개인정보처리방침이 적용됩니다.
+  </p>
+  <h3>결제(Google Play)</h3>
+  <p>
+    구독이 연결되면 결제는 Google Play 결제로 처리됩니다. 결제 정보는 Google이 처리하고,
+    저희는 Pro를 열어 주는 데 필요한 구매 상태만 받습니다. Google의 개인정보처리방침을 참고하세요.
+  </p>
+  <p>저희는 키·포트폴리오·시세·개인정보를 받는 서버를 운영하지 않습니다.</p>
+
+  <h2>5. 사용하는 권한</h2>
+  <ul>
+    <li><strong>인터넷</strong> — 시세 조회, 증권사를 연결한 경우 그 API 호출.</li>
+    <li><strong>결제(com.android.vending.BILLING)</strong> — Google Play 구독을 위해 선언합니다. Google Play 결제창에서 사용자가 직접 결제하지 않으면 구매되지 않습니다.</li>
+  </ul>
+
+  <h2>6. 보안</h2>
+  <p>
+    API 키는 암호화된 저장소에 보관하며 로그나 내보내기 파일에 남기지 않습니다. 통신은 HTTPS를 사용합니다.
+    키가 기기에만 있으므로 분실에 대비해 화면 잠금을 유지하고, 필요 없어진 키는 앱에서 삭제하거나 앱을 삭제하세요.
+    잠금이 풀린 기기에서 앱을 열 수 있는 사람은 입력된 키를 쓸 수 있습니다. ApexQuant은 연결한 계좌의 조회·주문 범위만
+    요청하며 출금 권한은 요청하지 않습니다.
+  </p>
+
+  <h2>7. 아동</h2>
+  <p>앱은 만 18세 미만 아동을 대상으로 하지 않으며, 스스로 투자 판단을 하는 성인을 위한 도구입니다.</p>
+
+  <h2>8. 사용자의 선택</h2>
+  <ul>
+    <li>키 없이 샘플 데이터만으로 오프라인에서 사용할 수 있습니다.</li>
+    <li>Brokers 화면에서 언제든 키를 삭제할 수 있습니다.</li>
+    <li>모의 계좌 초기화, 앱 삭제로 기기의 모든 데이터를 지울 수 있습니다.</li>
+    <li>개인정보 관련 문의·요청: <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a></li>
+  </ul>
+
+  <h2>9. 방침 변경</h2>
+  <p>데이터 처리 방식이 바뀌면 이 페이지를 갱신하고 위 날짜를 수정합니다. 중요한 변경은 Google Play 업데이트 노트에 안내합니다.</p>
+
+  <h2>10. 투자 자문이 아님</h2>
+  <div class="box">
+    <strong>ApexQuant은 사용자가 스스로 쓰는 분석·시뮬레이션 도구이며, 투자자문업자·투자중개업자가 아닙니다.</strong>
+    자산을 운용하지 않고, 임의로 매매하지 않으며, 종목을 추천하지 않고, 수익을 보장하지 않습니다.
+    신호·점수·백테스트는 사용자가 설정한 규칙과 과거 데이터로 계산한 수치일 뿐입니다.
+    시장에서는 원금 전부를 잃을 수 있습니다. 모든 주문의 책임은 사용자에게 있으며, 법령상 필요한 경우 자격을 갖춘 전문가와 상담하세요.
+  </div>
+
+  <footer>
+    © 2026 BaeBae · ApexQuant · <a href="mailto:qkdehdeld@gmail.com">qkdehdeld@gmail.com</a>
+  </footer>
+</div>
+</body>
+</html>

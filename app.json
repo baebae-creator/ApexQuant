@@ -20,6 +20,10 @@
     },
     "android": {
       "package": "com.baebae.apexquant",
+      "permissions": [
+        "android.permission.INTERNET",
+        "com.android.vending.BILLING"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0E14",
         "foregroundImage": "./assets/android-icon-foreground.png",
