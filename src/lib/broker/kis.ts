@@ -464,12 +464,13 @@ export class KisByoAdapter implements BrokerAdapter {
     }
 
     const usdKrw = summary.usdKrw && summary.usdKrw > 0 ? summary.usdKrw : 0;
+    const fx = usdKrw > 0 ? usdKrw : 1400; // 환율 조회가 실패해도 미국 보유를 0원으로 표시하지 않는다.
     const usdCash = summary.usdCash ?? 0;
     const usPositionsValue = us.positions.reduce((s, p) => s + p.marketValue, 0);
     const usdEvaluation = summary.usdEvaluation && summary.usdEvaluation > 0 ? summary.usdEvaluation : usPositionsValue;
     const krwEvaluation = domestic.account?.krwEvaluation ?? 0;
     const krwCash = domestic.account?.cash ?? 0;
-    const usKrwValue = usdKrw > 0 ? (usdCash + usdEvaluation) * usdKrw : 0;
+    const usKrwValue = (usdCash + usdEvaluation) * fx;
 
     return {
       ok: true,
@@ -477,7 +478,7 @@ export class KisByoAdapter implements BrokerAdapter {
       account: {
         totalEvaluation: krwEvaluation + usKrwValue,
         cash: krwCash,
-        pnl: (domestic.account?.pnl ?? 0) + (summary.usdPnl ?? 0) * usdKrw,
+        pnl: (domestic.account?.pnl ?? 0) + (summary.usdPnl ?? 0) * fx,
         currency: 'KRW',
         usdCash,
         usdEvaluation,

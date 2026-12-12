@@ -391,7 +391,7 @@ const EN: Dict = {
   'broker.autoTradeTitle': 'Unattended trading',
   'broker.autoTradeName': 'GitHub Actions · daily US session',
   'broker.autoTradeWhen': '09:35 & 15:45 ET · Mon–Fri',
-  'broker.autoTradeDry': 'DRY_RUN',
+  'broker.autoTradeDry': 'DRY_RUN default',
   'broker.autoTradeBody':
     'A scheduled workflow scans the 12-sector universe on live Yahoo data, runs the same TripleEngine rules and can submit Alpaca or KIS orders. It starts in DRY_RUN and only trades after you set TRADE_MODE=LIVE.',
   'broker.autoTradeSecrets':
@@ -927,7 +927,7 @@ const KO: Dict = {
   'broker.autoTradeTitle': '무인 자동매매',
   'broker.autoTradeName': 'GitHub Actions · 미국장 매일',
   'broker.autoTradeWhen': '09:35 · 15:45 ET · 월~금',
-  'broker.autoTradeDry': 'DRY_RUN',
+  'broker.autoTradeDry': '기본 DRY_RUN',
   'broker.autoTradeBody':
     '예약 워크플로가 Yahoo 라이브 시세로 12섹터 유니버스를 스캔하고, 같은 TripleEngine 규칙으로 Alpaca·KIS 주문을 낼 수 있습니다. 처음엔 DRY_RUN 이고, TRADE_MODE=LIVE 로 바꿔야 실제 주문이 나갑니다.',
   'broker.autoTradeSecrets':
