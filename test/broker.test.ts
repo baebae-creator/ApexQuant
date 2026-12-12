@@ -56,12 +56,24 @@ test('KIS: 키가 없으면 QUEUED (KIS_PAPER)', async () => {
   assert.equal(r.broker, 'KIS_PAPER');
 });
 
-test('KIS: 6자리 국내 코드가 아니면 INVALID', async () => {
+test('KIS: 6자리 국내 코드도 미국 티커도 아니면 INVALID', async () => {
   const k = new KisByoAdapter('real', 'app', 'secret', '12345678', '01');
   assert.equal(k.broker, 'KIS_LIVE');
-  const r = await k.submitOrder({ ...intent, broker: 'KIS_LIVE', ticker: 'AAPL' });
+  const r = await k.submitOrder({ ...intent, broker: 'KIS_LIVE', ticker: 'BAD!' });
   assert.equal(r.status, 'INVALID');
   assert.match(r.message, /6-digit/);
+});
+
+test('KIS: AAPL 은 국내 코드가 아니라 해외 주문으로 라우팅된다', async () => {
+  const fake = async (url: string) =>
+    url.includes('/oauth2/tokenP')
+      ? new Response(JSON.stringify({ access_token: 't', expires_in: 86400 }), { status: 200 })
+      : new Response(JSON.stringify({ rt_cd: '1', msg1: 'no data' }), { status: 200 });
+  const k = new KisByoAdapter('real', 'app', 'secret', '12345678', '01', fake);
+  const r = await k.submitOrder({ ...intent, broker: 'KIS_LIVE', ticker: 'AAPL' });
+  assert.notEqual(r.status, 'INVALID');
+  assert.equal(r.status, 'REJECTED');
+  assert.match(r.message, /KIS US quote/);
 });
 
 test('KIS: live 어댑터의 broker id 는 KIS_LIVE', () => {

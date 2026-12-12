@@ -4,10 +4,16 @@
  *  · KIS_LIVE  → https://openapi.koreainvestment.com:9443
  *
  * OAuth: POST /oauth2/tokenP (grant_type=client_credentials) → access_token
- * 잔고 : GET  /uapi/domestic-stock/v1/trading/inquire-balance
- * 주문 : POST /uapi/domestic-stock/v1/trading/order-cash (시장가 ORD_DVSN=01)
+ * 국내 : GET  /uapi/domestic-stock/v1/trading/inquire-balance  (TTTC8434R/VTTC8434R)
+ *        POST /uapi/domestic-stock/v1/trading/order-cash      (TTTC0012U 매수 / TTTC0011U 매도)
+ * 해외 : GET  /uapi/overseas-stock/v1/trading/inquire-balance (TTTS3012R/VTTS3012R)
+ *        GET  /uapi/overseas-stock/v1/trading/inquire-present-balance (CTRP6504R/VTRP6504R)
+ *        POST /uapi/overseas-stock/v1/trading/order           (TTTT1002U 매수 / TTTT1006U 매도)
+ *        POST /uapi/hashkey                                   (해외 주문 본문 변조 방지)
  *
- * 키가 없으면 네트워크를 타지 않고 QUEUED. 국내 6자리 코드만 주문 라우팅한다.
+ * 6자리 숫자 코드는 국내, 그 밖의 알파벳 티커(AAPL, BRK-B, GLD…)는 미국 해외주식으로 라우팅한다.
+ * 미국 주문은 지정가만 지원되므로 현재가 ±0.4% 버퍼의 지정가로 시장가에 가깝게 보낸다.
+ * 키가 없으면 네트워크를 타지 않고 QUEUED.
  */
 import {
   type BrokerAdapter,
@@ -15,15 +21,57 @@ import {
   type OrderIntent,
   type OrderResult,
   describeError,
-  fetchWithTimeout,
   readJson,
 } from './types';
 
+type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
+
+async function timedFetch(f: FetchFn, url: string, init: RequestInit = {}, ms = 12_000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await f(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type KisMarket = 'KR' | 'US';
+export const KIS_US_EXCHANGES = ['NASD', 'NYSE', 'AMEX'] as const;
+export type KisUsExchange = (typeof KIS_US_EXCHANGES)[number];
+
+/** 시세 API 는 3자리, 잔고/주문 API 는 4자리 거래소 코드를 쓴다. */
+const PRICE_CODE: Record<KisUsExchange, string> = { NASD: 'NAS', NYSE: 'NYS', AMEX: 'AMS' };
+const EXCHANGE_OF_PRICE: Record<string, KisUsExchange> = { NAS: 'NASD', NYS: 'NYSE', AMS: 'AMEX' };
+
+/**
+ * 유니버스 38종목의 거래소 힌트 — 없으면 시세 조회로 찾는다.
+ * (KIS 시세 API 를 NAS→NYS→AMS 순으로 시도하므로 힌트는 속도용일 뿐이다.)
+ */
+const US_EXCHANGE_HINT: Record<string, KisUsExchange> = {
+  NVDA: 'NASD', AMD: 'NASD', AVGO: 'NASD', TSM: 'NYSE', SMR: 'NYSE', CEG: 'NASD', VST: 'NYSE',
+  ISRG: 'NASD', SYM: 'NASD', TSLA: 'NASD', NPCE: 'NASD', MDT: 'NYSE', CRSP: 'NASD', NTLA: 'NASD',
+  ILMN: 'NASD', PFE: 'NYSE', JNJ: 'NYSE', MRNA: 'NASD', BNTX: 'NASD', MSFT: 'NASD', PLTR: 'NASD',
+  AAPL: 'NASD', V: 'NYSE', XOM: 'NYSE', CVX: 'NYSE', FCX: 'NYSE', LMT: 'NYSE', RTX: 'NYSE',
+  NOC: 'NYSE', JPM: 'NYSE', 'BRK-B': 'NYSE', GS: 'NYSE', LLY: 'NYSE', COST: 'NASD', PG: 'NYSE',
+  IBIT: 'NASD', GLD: 'AMEX',
+};
+
 export interface KisAccount {
+  /** 국내+해외를 원화로 합친 총평가(원). */
   totalEvaluation: number;
+  /** 원화 예수금. */
   cash: number;
   pnl: number;
-  currency: string;
+  currency: 'KRW';
+  /** 해외(미국) 예수금·평가금액은 달러 기준. */
+  usdCash?: number;
+  usdEvaluation?: number;
+  usdPnl?: number;
+  /** 1 USD = ? KRW (KIS 최초고시환율). */
+  usdKrw?: number;
+  krwEvaluation?: number;
+  domesticCash?: number;
 }
 
 export interface KisPosition {
@@ -32,6 +80,17 @@ export interface KisPosition {
   qty: number;
   marketValue: number;
   pnl: number;
+  market: KisMarket;
+  currency: 'KRW' | 'USD';
+  exchange?: string;
+}
+
+export interface KisUsQuote {
+  ticker: string;
+  exchange: KisUsExchange;
+  price: number;
+  prevClose: number;
+  currency: 'USD';
 }
 
 interface TokenCache {
@@ -39,10 +98,55 @@ interface TokenCache {
   expiresAt: number;
 }
 
+type Body = Record<string, unknown>;
+const num = (v: unknown): number => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+const rowsOf = (v: unknown): Body[] =>
+  Array.isArray(v) ? (v as Body[]) : v && typeof v === 'object' ? [v as Body] : [];
+const pickNum = (rows: Body[], keys: string[]): number => {
+  for (const row of rows) {
+    for (const key of keys) {
+      const n = num(row[key]);
+      if (n !== 0) return n;
+    }
+  }
+  return 0;
+};
+
+/** 미국 티커인가? 6자리 숫자는 국내, 나머지 영문 티커는 미국으로 본다. */
+export function isUsTicker(ticker: string): boolean {
+  const t = ticker.trim();
+  if (!t || /^\d{6}$/.test(t)) return false;
+  return /^[A-Za-z][A-Za-z0-9.\-]{0,9}$/.test(t);
+}
+
+/** Yahoo 'BRK-B' ↔ KIS 'BRK.B'. */
+export function toKisUsSymbol(ticker: string): string {
+  return ticker.trim().toUpperCase().replace(/-/g, '.');
+}
+export function toYahooUsSymbol(ticker: string): string {
+  return ticker.trim().toUpperCase().replace(/\./g, '-');
+}
+
+function roundLimit(price: number, side: 'BUY' | 'SELL'): number {
+  const buffered = side === 'BUY' ? price * 1.004 : price * 0.996;
+  const decimals = buffered < 1 ? 4 : 2;
+  const scale = 10 ** decimals;
+  const rounded = side === 'BUY' ? Math.ceil(buffered * scale) / scale : Math.floor(buffered * scale) / scale;
+  return Math.max(decimals === 4 ? 0.0001 : 0.01, rounded);
+}
+
+function limitString(price: number): string {
+  return price < 1 ? price.toFixed(4) : price.toFixed(2);
+}
+
 export class KisByoAdapter implements BrokerAdapter {
   readonly broker: BrokerId;
   private readonly baseUrl: string;
   private token: TokenCache | null = null;
+  private usHoldingsCache: { at: number; positions: KisPosition[] } | null = null;
 
   constructor(
     private readonly mode: 'virtual' | 'real',
@@ -50,6 +154,7 @@ export class KisByoAdapter implements BrokerAdapter {
     private readonly appSecret: string,
     private readonly accountNo: string,
     private readonly productCode: string,
+    private readonly fetchImpl: FetchFn = (url, init) => fetch(url, init),
   ) {
     this.broker = mode === 'real' ? 'KIS_LIVE' : 'KIS_PAPER';
     this.baseUrl =
@@ -73,10 +178,19 @@ export class KisByoAdapter implements BrokerAdapter {
     return { cano: raw.slice(0, 8), product: this.productCode || '01' };
   }
 
+  private async call(
+    path: string,
+    init: RequestInit = {},
+  ): Promise<{ res: Response; body: Body | null }> {
+    const res = await timedFetch(this.fetchImpl, `${this.baseUrl}${path}`, init);
+    const body = await readJson(res);
+    return { res, body };
+  }
+
   private async issueToken(): Promise<{ ok: boolean; error?: string; status?: number }> {
     if (!this.appKey.trim() || !this.appSecret.trim()) return { ok: false, error: 'Missing app key/secret' };
     try {
-      const res = await fetchWithTimeout(`${this.baseUrl}/oauth2/tokenP`, {
+      const { res, body } = await this.call('/oauth2/tokenP', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -85,12 +199,11 @@ export class KisByoAdapter implements BrokerAdapter {
           appsecret: this.appSecret.trim(),
         }),
       });
-      const body = await readJson(res);
       if (!res.ok || !body?.access_token) {
         return {
           ok: false,
           status: res.status,
-          error: String(body?.error_description ?? body?.msg1 ?? describeError(null, res.status)),
+          error: errorOf(body) ?? describeError(null, res.status),
         };
       }
       const expiresIn = Number(body.expires_in ?? 86_400);
@@ -106,7 +219,7 @@ export class KisByoAdapter implements BrokerAdapter {
     return this.issueToken();
   }
 
-  private authHeaders(trId: string): Record<string, string> {
+  private authHeaders(trId: string, extra: Record<string, string> = {}): Record<string, string> {
     return {
       'Content-Type': 'application/json',
       authorization: `Bearer ${this.token?.token ?? ''}`,
@@ -114,60 +227,64 @@ export class KisByoAdapter implements BrokerAdapter {
       appsecret: this.appSecret.trim(),
       tr_id: trId,
       custtype: 'P',
+      ...extra,
     };
   }
 
-  /** 연결 테스트 — 토큰 발급 후 잔고 한 번. */
-  async testConnection(): Promise<{ ok: boolean; account?: KisAccount; error?: string; status?: number }> {
-    if (!this.hasKeys) return { ok: false, error: 'Missing app key/secret/account' };
-    const token = await this.ensureToken();
-    if (!token.ok) return token;
-    return this.getBalance();
+  private ok(body: Body | null): boolean {
+    return String(body?.rt_cd ?? '1') === '0';
   }
 
-  async getBalance(): Promise<{ ok: boolean; account?: KisAccount; positions: KisPosition[]; error?: string }> {
+  // ---------------------------------------------------------------------------
+  // 잔고
+  // ---------------------------------------------------------------------------
+  /** 국내 잔고 — 원화 예수금·평가. 실패해도 해외 잔고는 따로 읽는다. */
+  async getDomesticBalance(): Promise<{
+    ok: boolean;
+    account?: Pick<KisAccount, 'cash' | 'totalEvaluation' | 'pnl' | 'krwEvaluation'>;
+    positions: KisPosition[];
+    error?: string;
+  }> {
     const token = await this.ensureToken();
     if (!token.ok) return { ok: false, positions: [], error: token.error };
     const { cano, product } = this.splitAccount();
     const trId = this.mode === 'real' ? 'TTTC8434R' : 'VTTC8434R';
     const qs = new URLSearchParams({
       CANO: cano,
-      ACNT_PRKM_CD: product,
+      ACNT_PRDT_CD: product,
       AFS_DVSN: '01',
       CTX_AREA_FK100: '',
       CTX_AREA_NK100: '',
     });
     try {
-      const res = await fetchWithTimeout(
-        `${this.baseUrl}/uapi/domestic-stock/v1/trading/inquire-balance?${qs.toString()}`,
-        { method: 'GET', headers: this.authHeaders(trId) },
-      );
-      const body = await readJson(res);
-      if (!res.ok || !body || String(body.rt_cd ?? '1') !== '0') {
-        return {
-          ok: false,
-          positions: [],
-          error: String(body?.msg1 ?? describeError(null, res.status)),
-        };
+      const { res, body } = await this.call(`/uapi/domestic-stock/v1/trading/inquire-balance?${qs.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(trId),
+      });
+      if (!res.ok || !this.ok(body)) {
+        return { ok: false, positions: [], error: errorOf(body) ?? describeError(null, res.status) };
       }
-      const output1 = Array.isArray(body.output1) ? (body.output1 as Record<string, unknown>[]) : [];
-      const summary = (Array.isArray(body.output2) ? body.output2[0] : body.output2) as Record<string, unknown> | undefined;
+      const output1 = rowsOf(body?.output1);
+      const summary = rowsOf(body?.output2)[0] ?? {};
+      const krwEvaluation = num(summary.tot_evlu_amt ?? summary.scts_evlu_amt);
       return {
         ok: true,
         positions: output1
           .map((p) => ({
             ticker: String(p.pdno ?? ''),
             name: String(p.prdt_name ?? ''),
-            qty: Number(p.hldg_qty ?? 0),
-            marketValue: Number(p.evlu_amt ?? 0),
-            pnl: Number(p.evlu_pfls_amt ?? 0),
+            qty: num(p.hldg_qty),
+            marketValue: num(p.evlu_amt),
+            pnl: num(p.evlu_pfls_amt),
+            market: 'KR' as const,
+            currency: 'KRW' as const,
           }))
           .filter((p) => p.ticker),
         account: {
-          totalEvaluation: Number(summary?.tot_evlu_amt ?? summary?.scts_evlu_amt ?? 0),
-          cash: Number(summary?.dnca_tot_amt ?? 0),
-          pnl: Number(summary?.evlu_pfls_smtl_amt ?? 0),
-          currency: 'KRW',
+          cash: num(summary.dnca_tot_amt),
+          totalEvaluation: krwEvaluation,
+          pnl: num(summary.evlu_pfls_smtl_amt),
+          krwEvaluation,
         },
       };
     } catch (e) {
@@ -175,21 +292,464 @@ export class KisByoAdapter implements BrokerAdapter {
     }
   }
 
+  /** 미국 잔고 — 거래소 3곳을 합치고 중복 티커는 한 번만 남긴다. */
+  async getUsPositions(force = false): Promise<{
+    ok: boolean;
+    positions: KisPosition[];
+    errors: string[];
+  }> {
+    if (
+      !force &&
+      this.usHoldingsCache &&
+      Date.now() - this.usHoldingsCache.at < 15_000
+    ) {
+      return { ok: true, positions: this.usHoldingsCache.positions, errors: [] };
+    }
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, positions: [], errors: [token.error ?? 'token unavailable'] };
+    const { cano, product } = this.splitAccount();
+    const trId = this.mode === 'real' ? 'TTTS3012R' : 'VTTS3012R';
+    const byTicker = new Map<string, KisPosition>();
+    const errors: string[] = [];
+    let anyOk = false;
+
+    for (const exchange of KIS_US_EXCHANGES) {
+      let fk = '';
+      let nk = '';
+      for (let page = 0; page < 5; page++) {
+        const qs = new URLSearchParams({
+          CANO: cano,
+          ACNT_PRDT_CD: product,
+          OVRS_EXCG_CD: exchange,
+          TR_CRCY_CD: 'USD',
+          CTX_AREA_FK200: fk,
+          CTX_AREA_NK200: nk,
+        });
+        try {
+          const { res, body } = await this.call(`/uapi/overseas-stock/v1/trading/inquire-balance?${qs.toString()}`, {
+            method: 'GET',
+            headers: this.authHeaders(trId),
+          });
+          if (!res.ok || !this.ok(body)) {
+            errors.push(`${exchange}: ${errorOf(body) ?? describeError(null, res.status)}`);
+            break;
+          }
+          anyOk = true;
+          for (const p of rowsOf(body?.output1)) {
+            const ticker = String(p.ovrs_pdno ?? p.pdno ?? '');
+            if (!ticker) continue;
+            const qty = num(p.ovrs_cblc_qty ?? p.cblc_qty13);
+            if (qty <= 0) continue;
+            const key = toYahooUsSymbol(ticker);
+            if (!byTicker.has(key)) {
+              byTicker.set(key, {
+                ticker: key,
+                name: String(p.ovrs_item_name ?? p.prdt_name ?? ticker),
+                qty,
+                marketValue: num(p.ovrs_stck_evlu_amt ?? p.frcr_evlu_amt2),
+                pnl: num(p.frcr_evlu_pfls_amt ?? p.evlu_pfls_amt2),
+                market: 'US',
+                currency: 'USD',
+                exchange: String(p.ovrs_excg_cd ?? exchange),
+              });
+            }
+          }
+          fk = String(body?.ctx_area_fk200 ?? '');
+          nk = String(body?.ctx_area_nk200 ?? '');
+          if (!(nk || fk)) break;
+        } catch (e) {
+          errors.push(`${exchange}: ${describeError(e)}`);
+          break;
+        }
+      }
+    }
+
+    const positions = [...byTicker.values()];
+    if (anyOk) this.usHoldingsCache = { at: Date.now(), positions };
+    return { ok: anyOk, positions, errors };
+  }
+
+  /**
+   * 해외 체결기준 현재잔고 — 달러 예수금·환율·원화 총자산.
+   * inquire-balance 에는 예수금이 없어서 이 엔드포인트를 함께 쓴다.
+   */
+  async getUsSummary(): Promise<{
+    ok: boolean;
+    usdCash?: number;
+    usdEvaluation?: number;
+    usdPnl?: number;
+    krwTotalAssets?: number;
+    usdKrw?: number;
+    error?: string;
+  }> {
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, error: token.error };
+    const { cano, product } = this.splitAccount();
+    const trId = this.mode === 'real' ? 'CTRP6504R' : 'VTRP6504R';
+
+    const query = async (wcrc: '01' | '02') => {
+      const qs = new URLSearchParams({
+        CANO: cano,
+        ACNT_PRDT_CD: product,
+        WCRC_FRCR_DVSN_CD: wcrc,
+        NATN_CD: '840',
+        TR_MKET_CD: '00',
+        INQR_DVSN_CD: '00',
+      });
+      return this.call(`/uapi/overseas-stock/v1/trading/inquire-present-balance?${qs.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(trId),
+      });
+    };
+
+    try {
+      const { res, body } = await query('01');
+      if (!res.ok || !this.ok(body)) {
+        return { ok: false, error: errorOf(body) ?? describeError(null, res.status) };
+      }
+      const parse = (b: Body | null) => {
+        const rows = [...rowsOf(b?.output1), ...rowsOf(b?.output2), ...rowsOf(b?.output3)];
+        return {
+          usdCash: pickNum(rows, ['frcr_dncl_amt_2', 'frcr_drwg_psbl_amt_1', 'frcr_use_psbl_amt']),
+          usdKrw: pickNum(rows, ['frst_bltn_exrt', 'bass_exrt']),
+          krwTotalAssets: pickNum(rows, ['tot_asst_amt']),
+          usdPnl: pickNum(rows, ['tot_evlu_pfls_amt']),
+          usdEvaluation: pickNum(rows, ['frcr_evlu_tota', 'evlu_amt_smtl_amt']),
+        };
+      };
+      let parsed = parse(body);
+      // 원화 기준 조회에서 달러 예수금이 비면 외화 기준으로 한 번 더 읽는다.
+      if (parsed.usdCash === 0) {
+        const alt = await query('02');
+        if (alt.res.ok && this.ok(alt.body)) {
+          const fromFx = parse(alt.body);
+          parsed = {
+            ...parsed,
+            usdCash: fromFx.usdCash || parsed.usdCash,
+            usdKrw: parsed.usdKrw || fromFx.usdKrw,
+            usdEvaluation: parsed.usdEvaluation || fromFx.usdEvaluation,
+          };
+        }
+      }
+      return { ok: true, ...parsed };
+    } catch (e) {
+      return { ok: false, error: describeError(e) };
+    }
+  }
+
+  /** 연결 테스트·화면용 통합 잔고. 한쪽이 실패해도 다른 쪽 값은 살린다. */
+  async getBalance(): Promise<{
+    ok: boolean;
+    account?: KisAccount;
+    positions: KisPosition[];
+    error?: string;
+    warnings: string[];
+  }> {
+    const warnings: string[] = [];
+    const domestic = await this.getDomesticBalance();
+    if (!domestic.ok) warnings.push(`국내 잔고: ${domestic.error ?? 'unknown'}`);
+    const us = await this.getUsPositions();
+    if (!us.ok) warnings.push(`해외 잔고: ${us.errors[0] ?? 'unknown'}`);
+    else if (us.errors.length) warnings.push(...us.errors.map((e) => `해외 잔고 일부: ${e}`));
+    const summary = await this.getUsSummary();
+    if (!summary.ok) warnings.push(`해외 예수금: ${summary.error ?? 'unknown'}`);
+
+    if (!domestic.ok && !us.ok && !summary.ok) {
+      return {
+        ok: false,
+        positions: [],
+        error: domestic.error ?? us.errors[0] ?? summary.error ?? 'KIS balance unavailable',
+        warnings,
+      };
+    }
+
+    const usdKrw = summary.usdKrw && summary.usdKrw > 0 ? summary.usdKrw : 0;
+    const usdCash = summary.usdCash ?? 0;
+    const usPositionsValue = us.positions.reduce((s, p) => s + p.marketValue, 0);
+    const usdEvaluation = summary.usdEvaluation && summary.usdEvaluation > 0 ? summary.usdEvaluation : usPositionsValue;
+    const krwEvaluation = domestic.account?.krwEvaluation ?? 0;
+    const krwCash = domestic.account?.cash ?? 0;
+    const usKrwValue = usdKrw > 0 ? (usdCash + usdEvaluation) * usdKrw : 0;
+
+    return {
+      ok: true,
+      positions: [...us.positions, ...domestic.positions],
+      account: {
+        totalEvaluation: krwEvaluation + usKrwValue,
+        cash: krwCash,
+        pnl: (domestic.account?.pnl ?? 0) + (summary.usdPnl ?? 0) * usdKrw,
+        currency: 'KRW',
+        usdCash,
+        usdEvaluation,
+        usdPnl: summary.usdPnl ?? 0,
+        usdKrw: usdKrw || undefined,
+        krwEvaluation,
+        domesticCash: krwCash,
+      },
+      warnings,
+    };
+  }
+
+  /** 연결 테스트 — 토큰 발급 후 통합 잔고 한 번. */
+  async testConnection(): Promise<{ ok: boolean; account?: KisAccount; error?: string; status?: number; warnings?: string[] }> {
+    if (!this.hasKeys) return { ok: false, error: 'Missing app key/secret/account' };
+    const res = await this.getBalance();
+    if (!res.ok) return { ok: false, error: res.error };
+    return { ok: true, account: res.account, warnings: res.warnings };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 시세
+  // ---------------------------------------------------------------------------
+  /** 미국 현재가 — 거래소를 찾아 함께 돌려준다(주문의 OVRS_EXCG_CD). */
+  async getUsQuote(ticker: string, hint?: string): Promise<{ ok: boolean; quote?: KisUsQuote; error?: string }> {
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, error: token.error };
+    const yahoo = toYahooUsSymbol(ticker);
+    const symb = toKisUsSymbol(ticker);
+    const preferred = US_EXCHANGE_HINT[yahoo.toUpperCase()];
+    const order = [...KIS_US_EXCHANGES].sort((a, b) => {
+      const rank = (x: KisUsExchange) => (x === hint ? 0 : x === preferred ? 1 : 2);
+      return rank(a) - rank(b);
+    });
+    const errors: string[] = [];
+    for (const exchange of order) {
+      const qs = new URLSearchParams({ AUTH: '', EXCD: PRICE_CODE[exchange], SYMB: symb });
+      try {
+        const { res, body } = await this.call(`/uapi/overseas-price/v1/quotations/price?${qs.toString()}`, {
+          method: 'GET',
+          headers: this.authHeaders('HHDFS00000300'),
+        });
+        if (!res.ok || !this.ok(body)) {
+          errors.push(`${exchange}: ${errorOf(body) ?? describeError(null, res.status)}`);
+          continue;
+        }
+        const output = rowsOf(body?.output)[0] ?? {};
+        const price = num(output.last);
+        if (price > 0) {
+          return {
+            ok: true,
+            quote: {
+              ticker: yahoo,
+              exchange,
+              price,
+              prevClose: num(output.base),
+              currency: 'USD',
+            },
+          };
+        }
+      } catch (e) {
+        errors.push(`${exchange}: ${describeError(e)}`);
+      }
+    }
+    return { ok: false, error: errors[0] ?? `No KIS quote for ${ticker}` };
+  }
+
   /** 국내 현재가 — 시장가 주문 수량 계산에만 쓴다. */
-  private async currentPrice(ticker: string): Promise<number | null> {
+  private async domesticPrice(ticker: string): Promise<number | null> {
     const qs = new URLSearchParams({ FID_COND_MRKT_DIV_CODE: 'J', FID_INPUT_ISCD: ticker });
     try {
-      const res = await fetchWithTimeout(
-        `${this.baseUrl}/uapi/domestic-stock/v1/quotations/inquire-price?${qs.toString()}`,
-        { method: 'GET', headers: this.authHeaders('FHKST01010100') },
-      );
-      const body = await readJson(res);
-      if (!res.ok || !body || String(body.rt_cd ?? '1') !== '0') return null;
-      const output = body.output as Record<string, unknown> | undefined;
-      const price = Number(output?.stck_prpr ?? 0);
+      const { res, body } = await this.call(`/uapi/domestic-stock/v1/quotations/inquire-price?${qs.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders('FHKST01010100'),
+      });
+      if (!res.ok || !this.ok(body)) return null;
+      const output = rowsOf(body?.output)[0] ?? {};
+      const price = num(output.stck_prpr);
       return price > 0 ? price : null;
     } catch {
       return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 주문
+  // ---------------------------------------------------------------------------
+  private async hashkey(body: Body, trId: string): Promise<string | null> {
+    try {
+      const { res, body: resBody } = await this.call('/uapi/hashkey', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          appkey: this.appKey.trim(),
+          appsecret: this.appSecret.trim(),
+          tr_id: trId,
+          custtype: 'P',
+        },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok || !resBody) return null;
+      const hash = resBody.HASH ?? (resBody.hash as unknown);
+      return hash ? String(hash) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async submitUsOrder(intent: OrderIntent): Promise<OrderResult> {
+    const ticker = toYahooUsSymbol(intent.ticker);
+    const quote = await this.getUsQuote(ticker, intent.exchange);
+    if (!quote.ok || !quote.quote) {
+      return {
+        ok: false,
+        status: 'REJECTED',
+        broker: this.broker,
+        message: `Could not read a KIS US quote for ${ticker}: ${quote.error ?? 'unknown'}`,
+      };
+    }
+    const price = intent.limitPrice && intent.limitPrice > 0 ? intent.limitPrice : roundLimit(quote.quote.price, intent.side);
+    let qty = Number(intent.qty ?? 0);
+
+    if (!(qty > 0)) {
+      if (!(intent.notionalAmount > 0)) {
+        return { ok: false, status: 'INVALID', broker: this.broker, message: 'Positive notional or qty is required.' };
+      }
+      if (intent.side === 'SELL') {
+        // 전량 청산 요청이면 KIS 잔고의 정수 주를 그대로 판다.
+        const holdings = await this.getUsPositions(true);
+        const held = holdings.positions.find((p) => p.ticker === ticker);
+        if (!held || held.qty <= 0) {
+          return { ok: false, status: 'REJECTED', broker: this.broker, message: `No KIS US position in ${ticker} to sell.` };
+        }
+        qty =
+          intent.notionalAmount >= held.qty * price * 0.98
+            ? Math.floor(held.qty)
+            : Math.floor(intent.notionalAmount / price);
+      } else {
+        qty = Math.floor(intent.notionalAmount / price);
+      }
+    }
+    qty = Math.floor(qty);
+    if (qty < 1) {
+      return {
+        ok: false,
+        status: 'INVALID',
+        broker: this.broker,
+        message: `Notional is smaller than one share of ${ticker} ($${price.toFixed(2)}).`,
+      };
+    }
+
+    const { cano, product } = this.splitAccount();
+    const live = this.mode === 'real';
+    const trId = live
+      ? intent.side === 'BUY'
+        ? 'TTTT1002U'
+        : 'TTTT1006U'
+      : intent.side === 'BUY'
+        ? 'VTTT1002U'
+        : 'VTTT1001U';
+
+    const body: Body = {
+      CANO: cano,
+      ACNT_PRDT_CD: product,
+      OVRS_EXCG_CD: quote.quote.exchange,
+      PDNO: toKisUsSymbol(ticker),
+      ORD_QTY: String(qty),
+      OVRS_ORD_UNPR: limitString(price),
+      CTAC_TLNO: '',
+      MGCO_APTM_ODNO: '',
+      SLL_TYPE: intent.side === 'SELL' ? '00' : '',
+      ORD_SVR_DVSN_CD: '0',
+      ORD_DVSN: '00',
+    };
+
+    // 해외 주문은 hashkey 를 붙이면 본문 변조를 막을 수 있다. 발급 실패 시 생략하고 진행한다.
+    const hash = await this.hashkey(body, trId);
+    try {
+      const { res, body: resBody } = await this.call('/uapi/overseas-stock/v1/trading/order', {
+        method: 'POST',
+        headers: this.authHeaders(trId, hash ? { hashkey: hash } : {}),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok || !this.ok(resBody)) {
+        return {
+          ok: false,
+          status: 'REJECTED',
+          broker: this.broker,
+          message: errorOf(resBody) ?? describeError(null, res.status),
+        };
+      }
+      const output = rowsOf(resBody?.output)[0] ?? {};
+      return {
+        ok: true,
+        status: 'SUBMITTED',
+        broker: this.broker,
+        orderId: output.ODNO ? String(output.ODNO) : undefined,
+        message: `KIS US order submitted (${intent.side} ${qty} ${ticker} @ limit $${limitString(price)}, ${quote.quote.exchange}).`,
+        qty,
+        price,
+        notional: qty * price,
+      };
+    } catch (e) {
+      return { ok: false, status: 'REJECTED', broker: this.broker, message: describeError(e) };
+    }
+  }
+
+  private async submitDomesticOrder(intent: OrderIntent): Promise<OrderResult> {
+    const ticker = intent.ticker.trim();
+    const price = await this.domesticPrice(ticker);
+    if (!price) {
+      return { ok: false, status: 'REJECTED', broker: this.broker, message: 'Could not read the current price for this ticker.' };
+    }
+    let qty = Number(intent.qty ?? 0);
+    if (!(qty > 0)) {
+      if (!(intent.notionalAmount > 0)) {
+        return { ok: false, status: 'INVALID', broker: this.broker, message: 'Positive notional or qty is required.' };
+      }
+      qty = Math.floor(intent.notionalAmount / price);
+    }
+    qty = Math.floor(qty);
+    if (qty < 1) {
+      return { ok: false, status: 'INVALID', broker: this.broker, message: 'Notional is smaller than one share.' };
+    }
+
+    const { cano, product } = this.splitAccount();
+    const live = this.mode === 'real';
+    const trId = live
+      ? intent.side === 'BUY'
+        ? 'TTTC0012U'
+        : 'TTTC0011U'
+      : intent.side === 'BUY'
+        ? 'VTTC0012U'
+        : 'VTTC0011U';
+
+    try {
+      const { res, body } = await this.call('/uapi/domestic-stock/v1/trading/order-cash', {
+        method: 'POST',
+        headers: this.authHeaders(trId),
+        body: JSON.stringify({
+          CANO: cano,
+          ACNT_PRDT_CD: product,
+          PDNO: ticker,
+          ORD_DVSN: '01',
+          ORD_QTY: String(qty),
+          ORD_UNPR: '0',
+          EXCG_ID_DVSN_CD: 'KRX',
+          SLL_TYPE: intent.side === 'SELL' ? '00' : '',
+          CNDT_PRIC: '',
+        }),
+      });
+      if (!res.ok || !this.ok(body)) {
+        return {
+          ok: false,
+          status: 'REJECTED',
+          broker: this.broker,
+          message: errorOf(body) ?? describeError(null, res.status),
+        };
+      }
+      const output = rowsOf(body?.output)[0] ?? {};
+      return {
+        ok: true,
+        status: 'SUBMITTED',
+        broker: this.broker,
+        orderId: output.ODNO ? String(output.ODNO) : undefined,
+        message: `Order submitted to KIS (${intent.side} ${qty} shares).`,
+        qty,
+        price,
+        notional: qty * price,
+      };
+    } catch (e) {
+      return { ok: false, status: 'REJECTED', broker: this.broker, message: describeError(e) };
     }
   }
 
@@ -203,77 +763,29 @@ export class KisByoAdapter implements BrokerAdapter {
       };
     }
     const ticker = intent.ticker.trim();
+    if (!ticker) {
+      return { ok: false, status: 'INVALID', broker: this.broker, message: 'Ticker is required.' };
+    }
+    if (isUsTicker(ticker)) {
+      return this.submitUsOrder({ ...intent, ticker });
+    }
     if (!/^\d{6}$/.test(ticker)) {
       return {
         ok: false,
         status: 'INVALID',
         broker: this.broker,
-        message: 'KIS domestic order routing expects a 6-digit Korean stock code.',
+        message: 'KIS routing expects a 6-digit Korean code or a US ticker (e.g. AAPL, BRK-B).',
       };
     }
-    if (!(intent.notionalAmount > 0)) {
-      return { ok: false, status: 'INVALID', broker: this.broker, message: 'Positive notional is required.' };
-    }
-    const token = await this.ensureToken();
-    if (!token.ok) {
-      return {
-        ok: false,
-        status: 'QUEUED',
-        broker: this.broker,
-        message: `KIS token unavailable: ${token.error ?? 'unknown'} — order queued locally.`,
-      };
-    }
-    const price = await this.currentPrice(ticker);
-    if (!price) {
-      return { ok: false, status: 'REJECTED', broker: this.broker, message: 'Could not read the current price for this ticker.' };
-    }
-    const qty = Math.floor(intent.notionalAmount / price);
-    if (qty < 1) {
-      return { ok: false, status: 'INVALID', broker: this.broker, message: 'Notional is smaller than one share.' };
-    }
-
-    const { cano, product } = this.splitAccount();
-    const trId =
-      this.mode === 'real'
-        ? intent.side === 'BUY'
-          ? 'TTTC0802U'
-          : 'TTTC0801U'
-        : intent.side === 'BUY'
-          ? 'VTTC0802U'
-          : 'VTTC0801U';
-
-    try {
-      const res = await fetchWithTimeout(`${this.baseUrl}/uapi/domestic-stock/v1/trading/order-cash`, {
-        method: 'POST',
-        headers: this.authHeaders(trId),
-        body: JSON.stringify({
-          CANO: cano,
-          ACNT_PRKM_CD: product,
-          PDNO: ticker,
-          ORD_DVSN: '01',
-          ORD_QTY: String(qty),
-          ORD_UNPR: '0',
-        }),
-      });
-      const body = await readJson(res);
-      if (!res.ok || !body || String(body.rt_cd ?? '1') !== '0') {
-        return {
-          ok: false,
-          status: 'REJECTED',
-          broker: this.broker,
-          message: String(body?.msg1 ?? describeError(null, res.status)),
-        };
-      }
-      const output = body.output as Record<string, unknown> | undefined;
-      return {
-        ok: true,
-        status: 'SUBMITTED',
-        broker: this.broker,
-        orderId: output?.ODNO ? String(output.ODNO) : undefined,
-        message: `Order submitted to KIS (${qty} shares).`,
-      };
-    } catch (e) {
-      return { ok: false, status: 'REJECTED', broker: this.broker, message: describeError(e) };
-    }
+    return this.submitDomesticOrder({ ...intent, ticker });
   }
+}
+
+function errorOf(body: Body | null): string | null {
+  if (!body) return null;
+  if (String(body.rt_cd ?? '0') === '0') return null;
+  const code = String(body.msg_cd ?? '').trim();
+  const msg = String(body.msg1 ?? body.error_description ?? '').trim();
+  if (!code && !msg) return null;
+  return [code, msg].filter(Boolean).join(' ');
 }

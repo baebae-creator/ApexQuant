@@ -18,3 +18,6 @@ npm-debug.log*
 yarn-error.log*
 coverage/
 tool-results/
+
+# 무인 자동매매 엔진 상태(캐시 전용, 커밋하지 않음)
+.state/

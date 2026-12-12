@@ -1,0 +1,623 @@
+/**
+ * 무인 자동매매 러너 — GitHub Actions 크론이 부르는 순수 로직.
+ *
+ * · 시장 세션(미국 동부시간·휴장일·조기폐장)을 판정하고, 같은 슬롯은 하루 한 번만 돈다.
+ * · TripleEngine 을 저장된 종이계좌 상태로 복원해 스캔하고, 시그널을 주문 의도로 바꾼다.
+ * · DRY_RUN 은 주문을 보내지 않고 의도만 감사 로그에 남긴다. LIVE 만 어댑터로 전송한다.
+ * · 매도 주문을 먼저 보내고, 매수는 보유 현금·주문 상한 안에서만 보낸다.
+ * · 파일·네트워크·비밀값은 이 모듈에 없다(CLI 가 주입한다) — 단위 테스트가 쉽도록.
+ */
+import {
+  GuruPickTripleEngine,
+  defaultStrategyConfig,
+  type AssetClass,
+  type BtcCycleAction,
+  type EngineEvent,
+  type Position,
+  type StrategyConfig,
+  type Track,
+} from '../../engine/tripleEngine';
+import { BY_TICKER } from '../../data/universe';
+import type { MarketData } from '../quotes';
+import { buildRecords, buildSnapshots, isActionable, quarterLabelOf, regimeOf, type RegimeInfo } from '../strategy';
+import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
+
+export type BrokerProvider = 'alpaca_paper' | 'alpaca_live' | 'kis_paper' | 'kis_live';
+export type TradeMode = 'DRY_RUN' | 'LIVE';
+
+export interface BrokerPositionSnapshot {
+  ticker: string;
+  qty: number;
+  avgPrice: number;
+  marketValue: number;
+}
+
+export interface BrokerSnapshot {
+  cashUsd: number;
+  equityUsd: number;
+  positions: BrokerPositionSnapshot[];
+}
+
+export interface OrderLog {
+  at: string;
+  ticker: string;
+  side: 'BUY' | 'SELL';
+  action: string;
+  track: string;
+  notional: number;
+  qty?: number;
+  price?: number;
+  status: string;
+  ok: boolean;
+  orderId?: string;
+  message: string;
+}
+
+export interface AutoTradeState {
+  version: 1;
+  cashUsd: number;
+  positions: Position[];
+  hwm: number;
+  lastAccrualDay: string | null;
+  /** 'YYYY-MM-DD:open' → 마지막 실행 시각(ISO). 같은 슬롯 중복 실행 방지. */
+  slotRuns: Record<string, string>;
+  lastRunAt: string | null;
+  createdAt: string;
+  orders: OrderLog[];
+}
+
+export function emptyState(cashUsd: number, now = new Date()): AutoTradeState {
+  return {
+    version: 1,
+    cashUsd,
+    positions: [],
+    hwm: cashUsd,
+    lastAccrualDay: null,
+    slotRuns: {},
+    lastRunAt: null,
+    createdAt: now.toISOString(),
+    orders: [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 미국 장 세션 — 동부시간 기준. 크론은 UTC 로 돌지만 판정은 ET 로 한다.
+// ---------------------------------------------------------------------------
+const NYSE_HOLIDAYS = new Set([
+  // 2025
+  '2025-01-01', '2025-01-20', '2025-02-17', '2025-04-18', '2025-05-26',
+  '2025-06-19', '2025-07-04', '2025-09-01', '2025-11-27', '2025-12-25',
+  // 2026
+  '2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25',
+  '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25',
+  // 2027
+  '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31',
+  '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
+]);
+
+/** 13:00 ET 조기폐장 — 마감 슬롯(15:45 ET)은 돌리지 않는다. */
+const NYSE_EARLY_CLOSE = new Set([
+  '2025-07-03', '2025-11-28', '2025-12-24',
+  '2026-11-27', '2026-12-24',
+  '2027-11-26',
+]);
+
+export interface SessionInfo {
+  isOpen: boolean;
+  slot: 'open' | 'close' | null;
+  slotKey: string | null;
+  etDate: string;
+  etTime: string;
+  reason: string;
+}
+
+function etParts(now: Date): { date: string; time: string; minutes: number; weekday: string } {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    weekday: 'short',
+    hour12: false,
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+  const hour = Number(parts.hour) % 24;
+  const minute = Number(parts.minute);
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
+    minutes: hour * 60 + minute,
+    weekday: parts.weekday ?? '',
+  };
+}
+
+/**
+ * 09:30~12:00 ET 를 'open', 14:30~16:00 ET 를 'close' 슬롯으로 본다.
+ * 크론이 DST 에 따라 09:35/10:35, 14:45/15:45 로 흔들려도 한 번만 잡히게 하는 창이다.
+ */
+export function marketSession(now: Date): SessionInfo {
+  const et = etParts(now);
+  const base = { etDate: et.date, etTime: et.time };
+  if (et.weekday === 'Sat' || et.weekday === 'Sun') {
+    return { ...base, isOpen: false, slot: null, slotKey: null, reason: '주말' };
+  }
+  if (NYSE_HOLIDAYS.has(et.date)) {
+    return { ...base, isOpen: false, slot: null, slotKey: null, reason: '미국 휴장일' };
+  }
+  const early = NYSE_EARLY_CLOSE.has(et.date);
+  const inOpen = et.minutes >= 570 && et.minutes < 720;
+  const inClose = !early && et.minutes >= 870 && et.minutes < 960;
+  if (inOpen) {
+    return { ...base, isOpen: true, slot: 'open', slotKey: `${et.date}:open`, reason: '장중(개장 슬롯)' };
+  }
+  if (inClose) {
+    return { ...base, isOpen: true, slot: 'close', slotKey: `${et.date}:close`, reason: '장중(마감 슬롯)' };
+  }
+  let reason = '장외 시간';
+  if (early && et.minutes >= 780) reason = '조기폐장(13:00 ET) 이후';
+  else if (et.minutes < 570) reason = '개장 전';
+  else if (et.minutes >= 960) reason = '폐장 후';
+  else reason = '점심 시간(실행 슬롯 아님)';
+  return { ...base, isOpen: false, slot: null, slotKey: null, reason };
+}
+
+// ---------------------------------------------------------------------------
+// 주문 계획
+// ---------------------------------------------------------------------------
+export interface PlannedOrder {
+  ticker: string;
+  side: 'BUY' | 'SELL';
+  action: string;
+  track: string;
+  notional: number;
+  price: number;
+  qty?: number;
+}
+
+export interface PlanOptions {
+  cashUsd: number;
+  minOrderNotional: number;
+  /** 0 이면 상한 없음. */
+  maxOrderUsd: number;
+}
+
+/** 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적). */
+export function planOrders(events: EngineEvent[], prices: Record<string, number>, opts: PlanOptions): PlannedOrder[] {
+  const actionable = events.filter(isActionable);
+  const ranked = [...actionable].sort((a, b) => {
+    const rank = (e: EngineEvent) => (e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_') ? 1 : 0);
+    return rank(a) - rank(b);
+  });
+  const planned: PlannedOrder[] = [];
+  let cashLeft = Math.max(0, opts.cashUsd);
+
+  for (const e of ranked) {
+    const price = Number(e.price ?? prices[e.ticker] ?? 0);
+    if (!(price > 0)) continue;
+    const buying = e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_');
+    let notional = buying ? Number(e.amount ?? 0) : Number(e.shares ?? 0) * price;
+    if (buying && opts.maxOrderUsd > 0) notional = Math.min(notional, opts.maxOrderUsd);
+    if (buying) notional = Math.min(notional, cashLeft);
+    if (!(notional >= opts.minOrderNotional)) continue;
+    if (buying) cashLeft -= notional;
+    planned.push({
+      ticker: e.ticker,
+      side: buying ? 'BUY' : 'SELL',
+      action: e.action,
+      track: String(e.track),
+      notional: Math.round(notional * 100) / 100,
+      price,
+      qty: e.shares ? Number(e.shares) : undefined,
+    });
+  }
+  return planned;
+}
+
+// ---------------------------------------------------------------------------
+// 상태 화해 — LIVE 에서는 브로커가 진실이다.
+// ---------------------------------------------------------------------------
+export function inferTrack(ticker: string): { track: Track; assetClass: AssetClass; sector: string } {
+  const seed = BY_TICKER[ticker];
+  if (seed?.sector === 'VACCINE_BIO') {
+    return { track: 'PANDEMIC_VACCINE', assetClass: seed.assetClass, sector: seed.sector };
+  }
+  return { track: 'LONG_400X', assetClass: seed?.assetClass ?? 'EQUITY', sector: seed?.sector ?? 'GENERAL' };
+}
+
+export function reconcileState(
+  state: AutoTradeState,
+  snapshot: BrokerSnapshot,
+): { state: AutoTradeState; warnings: string[] } {
+  const warnings: string[] = [];
+  const byTicker = new Map(snapshot.positions.map((p) => [p.ticker.toUpperCase(), p]));
+  const next: Position[] = [];
+  const used = new Set<string>();
+
+  for (const meta of state.positions) {
+    const broker = byTicker.get(meta.ticker.toUpperCase());
+    if (!broker || broker.qty <= 0) {
+      warnings.push(`${meta.ticker} 보유가 브로커에 없어 상태에서 제거했습니다.`);
+      continue;
+    }
+    used.add(meta.ticker.toUpperCase());
+    next.push({
+      ...meta,
+      shares: broker.qty,
+      entryPrice: broker.avgPrice > 0 ? broker.avgPrice : meta.entryPrice,
+    });
+  }
+
+  for (const broker of snapshot.positions) {
+    const key = broker.ticker.toUpperCase();
+    if (used.has(key) || broker.qty <= 0) continue;
+    const inferred = inferTrack(broker.ticker);
+    next.push({
+      id: `adopt_${key}_${Date.now().toString(36)}`,
+      track: inferred.track,
+      ticker: broker.ticker,
+      assetClass: inferred.assetClass,
+      sector: inferred.sector,
+      shares: broker.qty,
+      entryPrice: broker.avgPrice > 0 ? broker.avgPrice : broker.marketValue / Math.max(broker.qty, 1e-9),
+      stopLow: 0,
+      trancheStep: 1,
+    });
+    warnings.push(`${broker.ticker} 는 앱 상태에 없던 보유분이라 ${inferred.track} 로 편입했습니다(수동 확인 권장).`);
+  }
+
+  return {
+    state: {
+      ...state,
+      cashUsd: snapshot.cashUsd,
+      hwm: Math.max(state.hwm, snapshot.equityUsd),
+      positions: next,
+    },
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 실행
+// ---------------------------------------------------------------------------
+export interface RunInput {
+  now: Date;
+  provider: BrokerProvider;
+  tradeMode: TradeMode;
+  force: boolean;
+  state: AutoTradeState;
+  market: MarketData;
+  /** LIVE 에서는 필수 — 시작 시 화해용. */
+  broker?: BrokerSnapshot | null;
+  adapter?: BrokerAdapter | null;
+  /** 주문 전송 함수(테스트 주입). 없으면 adapter.submitOrder. */
+  submit?: (intent: OrderIntent) => Promise<OrderResult>;
+  caps: { minOrderNotional: number; maxOrderUsd: number };
+  config?: StrategyConfig;
+  log?: (line: string) => void;
+}
+
+export interface OrderOutcome extends PlannedOrder {
+  ok: boolean;
+  status: string;
+  orderId?: string;
+  message: string;
+  filledQty?: number;
+  filledPrice?: number;
+}
+
+export interface PositionRow {
+  ticker: string;
+  track: string;
+  shares: number;
+  price: number;
+  value: number;
+  pnlPct: number;
+}
+
+export interface RunReport {
+  provider: BrokerProvider;
+  mode: TradeMode;
+  forced: boolean;
+  startedAt: string;
+  finishedAt: string;
+  session: SessionInfo;
+  skipped: string | null;
+  nav: number;
+  cash: number;
+  hwm: number;
+  regime: RegimeInfo | null;
+  vix: number;
+  btcRule: BtcCycleAction | null;
+  leader: string | null;
+  runnerUp: string | null;
+  candidates: number;
+  positions: PositionRow[];
+  events: number;
+  intents: OrderOutcome[];
+  warnings: string[];
+}
+
+export interface RunResult {
+  state: AutoTradeState;
+  report: RunReport;
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export async function runAutoTrade(input: RunInput): Promise<RunResult> {
+  const log = input.log ?? (() => undefined);
+  const startedAt = input.now.toISOString();
+  const session = marketSession(input.now);
+  const base: RunReport = {
+    provider: input.provider,
+    mode: input.tradeMode,
+    forced: input.force,
+    startedAt,
+    finishedAt: startedAt,
+    session,
+    skipped: null,
+    nav: input.state.cashUsd,
+    cash: input.state.cashUsd,
+    hwm: input.state.hwm,
+    regime: null,
+    vix: 0,
+    btcRule: null,
+    leader: null,
+    runnerUp: null,
+    candidates: 0,
+    positions: [],
+    events: 0,
+    intents: [],
+    warnings: [],
+  };
+
+  const finish = (state: AutoTradeState, report: RunReport, reason: string | null): RunResult => {
+    report.skipped = reason;
+    report.finishedAt = new Date().toISOString();
+    return { state, report };
+  };
+
+  if (!session.isOpen && !input.force) {
+    log(`[skip] ${session.etDate} ${session.etTime} ET — ${session.reason}`);
+    return finish(input.state, base, session.reason);
+  }
+  const slotKey = session.slotKey ?? `${session.etDate}:forced`;
+  if (input.state.slotRuns[slotKey] && !input.force) {
+    log(`[skip] ${slotKey} 는 이미 실행됨`);
+    return finish(input.state, base, `${slotKey} 이미 실행됨`);
+  }
+
+  let state = input.state;
+  const warnings: string[] = [];
+
+  if (input.tradeMode === 'LIVE') {
+    if (!input.broker) throw new Error('LIVE 실행에는 브로커 잔고 스냅샷이 필요합니다.');
+    const rec = reconcileState(state, input.broker);
+    state = rec.state;
+    warnings.push(...rec.warnings);
+  }
+
+  const market = input.market;
+  const records = buildRecords(market);
+  const regime = regimeOf(market);
+  const cfg = input.config ?? defaultStrategyConfig(Math.max(1000, state.cashUsd + state.positions.reduce((s, p) => s + p.shares * p.entryPrice, 0)));
+  const engine = GuruPickTripleEngine.fromState(cfg, state.cashUsd, state.positions);
+  engine.hwmEngine.highWaterMark = Math.max(state.hwm, cfg.totalCapital);
+  engine.refreshFromRawRecords(records);
+  const candidates = engine.scorer.selectTopCandidates(records);
+  const snapshots = buildSnapshots(market, candidates, regime, input.now);
+  const etDate = session.etDate;
+  const year = Number(etDate.slice(0, 4));
+
+  // TripleEngine step — 분기 말 성과보수(HWM)는 개인 계좌에서 의미가 없어 정산하지 않는다.
+  const accrued = state.lastAccrualDay !== etDate;
+  const step = engine.step(snapshots, year, quarterLabelOf(input.now), false, undefined, {
+    accrueInterest: accrued,
+  });
+
+  const prices: Record<string, number> = {};
+  for (const s of snapshots) prices[s.ticker] = s.price;
+  const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
+  const planned = planOrders(step.events, prices, {
+    // DRY_RUN 은 엔진이 이미 현금·트랙 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
+    cashUsd: input.tradeMode === 'LIVE' ? liveCash : Number.MAX_SAFE_INTEGER,
+    minOrderNotional: input.caps.minOrderNotional,
+    maxOrderUsd: input.tradeMode === 'LIVE' ? input.caps.maxOrderUsd : 0,
+  });
+
+  const submit = input.submit ?? (input.adapter ? (i: OrderIntent) => input.adapter!.submitOrder(i) : null);
+  const outcomes: OrderOutcome[] = [];
+
+  for (const order of planned) {
+    if (input.tradeMode === 'DRY_RUN') {
+      outcomes.push({
+        ...order,
+        ok: true,
+        status: 'SIMULATED',
+        message: 'DRY_RUN — 주문을 보내지 않았습니다.',
+      });
+      log(`[dry-run] ${order.side} ${order.ticker} $${order.notional}`);
+      continue;
+    }
+    if (!submit) throw new Error('LIVE 실행에는 브로커 어댑터가 필요합니다.');
+    const intent: OrderIntent = {
+      broker: input.adapter?.broker ?? providerBrokerId(input.provider),
+      ticker: order.ticker,
+      side: order.side,
+      notionalAmount: order.notional,
+      track: order.track,
+      reason: order.action,
+    };
+    const result = await submit(intent);
+    outcomes.push({
+      ...order,
+      ok: result.ok,
+      status: result.status,
+      orderId: result.orderId,
+      message: result.message,
+      filledQty: result.qty,
+      filledPrice: result.price,
+    });
+    log(`[${result.status}] ${order.side} ${order.ticker} $${order.notional} — ${result.message}`);
+    // KIS 레이트리밋(초당 20건) 여유.
+    await new Promise((r) => setTimeout(r, 180));
+  }
+
+  const nowIso = new Date().toISOString();
+  const orders = [
+    ...state.orders,
+    ...outcomes.map((o) => ({
+      at: nowIso,
+      ticker: o.ticker,
+      side: o.side,
+      action: o.action,
+      track: o.track,
+      notional: o.notional,
+      qty: o.filledQty ?? o.qty,
+      price: o.filledPrice ?? o.price,
+      status: o.status,
+      ok: o.ok,
+      orderId: o.orderId,
+      message: o.message,
+    })),
+  ].slice(-200);
+
+  const nav = engine.portfolioValue(prices);
+  const nextState: AutoTradeState = {
+    ...state,
+    cashUsd: engine.cash,
+    positions: engine.positions,
+    hwm: Math.max(state.hwm, nav),
+    lastAccrualDay: accrued ? etDate : state.lastAccrualDay,
+    slotRuns: pruneSlots({ ...state.slotRuns, [slotKey]: nowIso }, input.now),
+    lastRunAt: nowIso,
+    orders,
+  };
+
+  const report: RunReport = {
+    ...base,
+    nav: round2(nav),
+    cash: round2(engine.cash),
+    hwm: round2(nextState.hwm),
+    regime,
+    vix: round2(market.vix.price),
+    btcRule: step.btcCycleRule,
+    leader: step.sectorLeadership.currentLeader,
+    runnerUp: step.sectorLeadership.runnerUp,
+    candidates: candidates.length,
+    positions: engine.positions.map((p) => {
+      const price = prices[p.ticker] ?? p.entryPrice;
+      return {
+        ticker: p.ticker,
+        track: p.track,
+        shares: Math.round(p.shares * 10000) / 10000,
+        price,
+        value: round2(p.shares * price),
+        pnlPct: p.entryPrice > 0 ? round2(((price - p.entryPrice) / p.entryPrice) * 100) : 0,
+      };
+    }),
+    events: step.events.length,
+    intents: outcomes,
+    warnings,
+  };
+  return finish(nextState, report, null);
+}
+
+function pruneSlots(slots: Record<string, string>, now: Date): Record<string, string> {
+  const cutoff = now.getTime() - 7 * 24 * 3600 * 1000;
+  return Object.fromEntries(
+    Object.entries(slots).filter(([, iso]) => {
+      const t = Date.parse(iso);
+      return Number.isFinite(t) && t >= cutoff;
+    }),
+  );
+}
+
+export function providerBrokerId(provider: BrokerProvider) {
+  return provider === 'alpaca_live'
+    ? 'ALPACA_LIVE'
+    : provider === 'alpaca_paper'
+      ? 'ALPACA_PAPER'
+      : provider === 'kis_live'
+        ? 'KIS_LIVE'
+        : 'KIS_PAPER';
+}
+
+// ---------------------------------------------------------------------------
+// 사람이 읽는 요약 (GitHub Actions Step Summary)
+// ---------------------------------------------------------------------------
+export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'full'): string {
+  const lines: string[] = [];
+  const mode = report.mode === 'LIVE' ? '🔴 LIVE' : '🧪 DRY_RUN';
+  lines.push(`# ApexQuant auto-trade · ${mode}`);
+  lines.push('');
+  lines.push(`**Provider** \`${report.provider}\` · **ET** ${report.session.etDate} ${report.session.etTime} · **slot** ${report.session.slot ?? '—'}`);
+  lines.push('');
+  if (report.skipped) {
+    lines.push(`> ⏭️ 건너뜀 — ${report.skipped}`);
+    lines.push('');
+    return lines.join('\n');
+  }
+  if (detail === 'minimal') {
+    // 공개 저장소의 Actions 로그·요약에는 금액과 종목을 남기지 않는다.
+    lines.push('| 항목 | 값 |');
+    lines.push('|---|---|');
+    lines.push(`| Regime | ${report.regime?.regime ?? '—'} |`);
+    lines.push(`| Positions | ${report.positions.length} |`);
+    lines.push(`| Engine events | ${report.events} |`);
+    lines.push(`| Orders | ${report.intents.length} |`);
+    lines.push('');
+    lines.push('## 주문 상태');
+    if (!report.intents.length) lines.push('_시그널 없음_');
+    else for (const o of report.intents) lines.push(`- ${o.side} \`${o.ticker}\` — ${o.status}`);
+    if (report.warnings.length) {
+      lines.push('');
+      lines.push(`> ⚠️ 경고 ${report.warnings.length}건 — 상세는 상태 파일과 앱 로그에서 확인하세요.`);
+    }
+    lines.push('');
+    lines.push(`_detail=minimal · started ${report.startedAt}_`);
+    return lines.join('\n');
+  }
+  lines.push('| 항목 | 값 |');
+  lines.push('|---|---|');
+  lines.push(`| NAV | $${report.nav.toLocaleString('en-US')} |`);
+  lines.push(`| Cash | $${report.cash.toLocaleString('en-US')} |`);
+  lines.push(`| HWM | $${report.hwm.toLocaleString('en-US')} |`);
+  lines.push(`| Regime | ${report.regime?.regime ?? '—'} (S&P vs 200d ${report.regime ? report.regime.spxVsMa200Pct.toFixed(1) : '—'}%, VIX ${report.vix}) |`);
+  lines.push(`| Sector leader | ${report.leader ?? '—'} / ${report.runnerUp ?? '—'} |`);
+  lines.push(`| BTC cycle | ${report.btcRule ?? '—'} |`);
+  lines.push(`| Candidates | ${report.candidates} |`);
+  lines.push(`| Engine events | ${report.events} |`);
+  lines.push('');
+  lines.push('## 포지션');
+  if (!report.positions.length) lines.push('_없음_');
+  else {
+    lines.push('| Ticker | Track | Shares | Price | Value | P&L |');
+    lines.push('|---|---|---:|---:|---:|---:|');
+    for (const p of report.positions) {
+      lines.push(`| ${p.ticker} | ${p.track} | ${p.shares} | $${p.price.toFixed(2)} | $${p.value.toLocaleString('en-US')} | ${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(2)}% |`);
+    }
+  }
+  lines.push('');
+  lines.push('## 주문');
+  if (!report.intents.length) lines.push('_시그널 없음_');
+  else {
+    lines.push('| Side | Ticker | Action | Notional | Status | Order |');
+    lines.push('|---|---|---|---:|---|---|');
+    for (const o of report.intents) {
+      lines.push(`| ${o.side} | ${o.ticker} | ${o.action} | $${o.notional.toLocaleString('en-US')} | ${o.status} | ${o.orderId ?? '—'} |`);
+    }
+    lines.push('');
+    for (const o of report.intents) lines.push(`- \`${o.ticker}\` ${o.message}`);
+  }
+  if (report.warnings.length) {
+    lines.push('');
+    lines.push('## 경고');
+    for (const w of report.warnings) lines.push(`- ${w}`);
+  }
+  lines.push('');
+  lines.push(`_started ${report.startedAt} · finished ${report.finishedAt}_`);
+  return lines.join('\n');
+}

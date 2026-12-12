@@ -59,13 +59,24 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 
 ### 3. Broker connect (BYO-API)
 - **Alpaca Markets** (`ALPACA_PAPER` / `ALPACA_LIVE`) — `/v2/account`, `/v2/positions`,
-  `/v2/orders` (notional market orders).
+  `/v2/orders`, `/v2/assets` and `/v2/clock`. Fractionable symbols use notional market orders;
+  non-fractionable ones fall back to a whole-share `qty` order at the latest trade price (and a
+  rejected notional is retried once as qty). Sells use the full position quantity when the engine
+  is exiting the whole position.
 - **Korea Investment & Securities** (`KIS_PAPER` / `KIS_LIVE`) — OAuth `/oauth2/tokenP`,
-  domestic balance `/uapi/domestic-stock/v1/trading/inquire-balance`, market order
-  `/uapi/domestic-stock/v1/trading/order-cash`.
+  domestic balance `inquire-balance`, domestic `order-cash` (TTTC0012U buy / TTTC0011U sell),
+  **US overseas balance** `overseas-stock/v1/trading/inquire-balance` (TTTS3012R / VTTS3012R,
+  `NASD`/`NYSE`/`AMEX`, `TR_CRCY_CD=USD`), **US present balance** for USD cash and the KIS FX rate
+  (CTRP6504R / VTRP6504R), and **US orders** (TTTT1002U buy / TTTT1006U sell live,
+  VTTT1002U / VTTT1001U virtual) with a `/uapi/hashkey` header. KIS has no US market order for buys
+  and no fractional shares, so US orders are sent as **limit orders ±0.4%** around the live price and
+  quantities round down to whole shares. `BRK-B` ↔ `BRK.B` is normalised; the exchange is looked up
+  through the KIS quote API (NAS → NYS → AMS).
+- The KIS card shows **KRW cash, USD cash, US equity in USD, the KIS FX rate, US/KR holding counts**
+  and up to 12 positions in both currencies.
 - Keys live only in **expo-secure-store** on the device. There is no backend that receives them.
-- Mirror engine signals to the broker (Pro), auto-sync new signals (Pro), and a confirmation
-  sheet before any live order.
+- Order dispatch is a three-way switch — **Off / Confirm / Auto** — plus a confirmation sheet before
+  any live order.
 
 ### 4. Stock detail sheet
 - Tap any row — Home watchlist, Home holdings, Engine signals, LeadStockScorer leaderboard — to open
@@ -84,6 +95,26 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 - Paper account reset; engine / data / security info; risk & non-advisory disclaimer.
 - Pro paywall: **$4.99/mo · $29.99/yr (50% OFF) · $59.99 lifetime · 7-day trial**.
   This demo build never charges a card; store billing is connected in the release build.
+
+### 6. Unattended auto-trading (GitHub Actions)
+- `.github/workflows/auto-trade.yml` runs `scripts/auto_trade.ts` on US market days — four UTC crons
+  (13:35 / 14:35 / 19:45 / 20:45) that the script resolves against **America/New_York** into an
+  open slot (09:30–12:00 ET) and a close slot (14:30–16:00 ET), once per slot per day. Weekends,
+  NYSE holidays and 13:00 early-close days are skipped.
+- The runner fetches live Yahoo data for the 12-sector universe, refuses to trade on partial or
+  fallback quotes, restores the engine book from `.state/`, runs the **same TripleEngine rules**
+  (no quarterly HWM fee for a personal account), and writes a full audit table to the
+  **GitHub Step Summary**.
+- `TRADE_MODE=DRY_RUN` (default) logs simulated intents only. `TRADE_MODE=LIVE` submits through
+  `AlpacaByoAdapter` or `KisByoAdapter`. Sells are sent first; buys are capped by broker cash and
+  an optional `MAX_ORDER_USD`.
+- State lives in an Actions cache (optionally **encrypted** with `STATE_SECRET`) and is reconciled
+  against the broker at the start of every live run. A missing state with open broker positions
+  stops the run instead of guessing track assignment.
+- Full setup: **[AUTO_TRADE_SETUP.md](./AUTO_TRADE_SETUP.md)** — the exact Secrets are
+  `BROKER_PROVIDER`, `TRADE_MODE`, `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`, `KIS_APP_KEY`,
+  `KIS_APP_SECRET`, `KIS_ACCOUNT_NO` (plus optional `KIS_PRODUCT_CODE`, `TRADE_CAPITAL`,
+  `MAX_ORDER_USD`, `MIN_ORDER_USD`, `STATE_SECRET`, `SUMMARY_DETAIL`).
 
 ---
 
@@ -150,6 +181,12 @@ npx expo run:android     # local Android build (needs SDK)
   waterfall, HWM, regime, signal application.
 - `test/briefing.test.ts` / `allocation.test.ts` / `sectors.test.ts` — one-line briefing tones,
   allocation targets & drift, and the 12-sector heatmap (ranks, day-change averaging, colours).
+- `test/kisOverseas.test.ts` — KIS US routing (6-digit vs ticker), live/virtual TR IDs, limit price,
+  hashkey header, exchange lookup, `BRK-B`↔`BRK.B`, and the merged KRW/USD balance.
+- `test/alpacaFractional.test.ts` — notional vs whole-share fallback, sub-one-share rejection,
+  full-position sells and the one-time notional→qty retry.
+- `test/autoTrade.test.ts` — ET session/DST/holiday/early-close logic, DRY_RUN intents, slot dedupe,
+  order caps, sell-before-buy ordering and broker reconciliation.
 - `shots/apk3/412x915_*.png` — EN/KO home briefing, allocation gauge, 12-sector heatmap,
   sector drill sheet, strategy portfolio cards and the 4-line criteria card.
 - `shots/412x915_*.png`, `shots/360x800_*.png` — onboarding, Home, Engine (scanned, sectors,
@@ -183,10 +220,16 @@ No signing keystore, API key or secret is committed (`.gitignore` covers `*.jks`
 
 ## Known limits (MVP)
 
-- Yahoo's chart endpoint is unofficial and rate-limited; the app degrades to labelled cached data.
+- Yahoo's chart endpoint is unofficial and rate-limited; the app degrades to labelled cached data,
+  and the auto-trader refuses to trade when any universe quote is missing.
 - Pro billing is a local demo; wire Google Play Billing / RevenueCat before release.
-- KIS adapter routes **domestic** 6-digit codes; overseas KIS routing is a later step.
-- Alpaca orders use notional market orders; fractional/whole-share controls can be added later.
+- KIS supports **no US market order for buys and no fractional shares**; orders are limit ±0.4% and
+  whole shares. An unfilled limit can stay open until the US close — the next run reconciles from
+  the broker and may see a different book.
+- The auto-trader's Actions cache can be evicted after 7 idle days; if state disappears while the
+  broker holds positions the run stops safely and asks for a reconcile.
+- GitHub cron is not punctual (minutes to tens of minutes) and is paused after 60 days without repo
+  activity.
 - No push notifications yet (signals update on scan / app open).
 
 ---
@@ -195,6 +238,8 @@ No signing keystore, API key or secret is committed (`.gitignore` covers `*.jks`
 
 ApexQuant는 용따 님의 `GuruPickTripleEngine`을 그대로 옮긴 **본인 운용형 퀀트 자동화·모의투자 앱**입니다.
 $100,000 모의 계좌로 시작하고, Alpaca/한국투자증권 API 키를 직접 넣어 연결하면 엔진 시그널을
-증권사로 보낼 수 있습니다. 투자 조언·자산 운용이 아니며, BTC 4년 주기(`2026 STRICT_NO_HOLD`),
-동적 섹터 RS 리더, 장기 +400%·급락 반등·팬데믹 백신 8배·현금/금 워터폴 규칙을 그대로 구현했습니다.
-API 키는 기기의 암호화 저장소에만 보관합니다.
+증권사로 보낼 수 있습니다. 한국투자증권은 **미국 해외주식 잔고(달러 예수금·환율)** 와
+**미국 지정가 주문(±0.4%)** 까지 지원하고, GitHub Actions 크론으로 **미국장 무인 자동매매**
+(기본 `DRY_RUN`)를 돌릴 수 있습니다. 투자 조언·자산 운용이 아니며, BTC 4년 주기
+(`2026 STRICT_NO_HOLD`), 동적 섹터 RS 리더, 장기 +400%·급락 반등·팬데믹 백신 8배·현금/금
+워터폴 규칙을 그대로 구현했습니다. API 키는 기기의 암호화 저장소에만 보관합니다.

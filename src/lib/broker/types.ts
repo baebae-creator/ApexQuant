@@ -13,6 +13,12 @@ export interface OrderIntent {
   notionalAmount: number;
   track: string;
   reason: string;
+  /** 주 수량을 직접 지정할 때(정수 주 — KIS 해외는 소수점 불가). 없으면 금액으로 계산한다. */
+  qty?: number;
+  /** KIS 해외 지정가를 직접 지정할 때. 없으면 현재가 ±버퍼로 만든다. */
+  limitPrice?: number;
+  /** KIS 해외 거래소 코드 힌트(NASD/NYSE/AMEX). 없으면 시세 조회로 찾는다. */
+  exchange?: string;
 }
 
 export type OrderStatus = 'SUBMITTED' | 'QUEUED' | 'INVALID' | 'REJECTED';
@@ -23,6 +29,10 @@ export interface OrderResult {
   broker: BrokerId;
   orderId?: string;
   message: string;
+  /** 감사용 — 실제로 보낸 수량·가격(모의/실전 공통). */
+  qty?: number;
+  price?: number;
+  notional?: number;
 }
 
 export interface BrokerAdapter {

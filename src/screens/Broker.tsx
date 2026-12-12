@@ -15,7 +15,7 @@ import { useStore } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtNum } from '../lib/format';
 import type { BrokerKeys } from '../lib/keys';
-import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented, Toggle } from '../components/UI';
+import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented } from '../components/UI';
 import { Icon } from '../components/Icon';
 
 function Field({
@@ -69,9 +69,7 @@ export function BrokerScreen() {
     connectAlpaca,
     connectKis,
     clearBroker,
-    setMirror,
-    setAutoSync,
-    openPro,
+    setOrderDispatch,
     usdKrw,
   } = useStore();
   const { t } = useI18n();
@@ -104,6 +102,21 @@ export function BrokerScreen() {
     setBusyK(false);
   };
 
+  const dispatchMode: 'off' | 'confirm' | 'auto' = !b.mirror ? 'off' : b.autoSync ? 'auto' : 'confirm';
+  const onDispatch = (v: 'off' | 'confirm' | 'auto') => {
+    const live = b.kisMode === 'real' || b.alpacaMode === 'live';
+    if (v === 'auto' && live && Platform.OS !== 'web') {
+      Alert.alert(t('broker.autoWarnTitle'), t('broker.autoWarnBody'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.continue'), style: 'destructive', onPress: () => setOrderDispatch(v) },
+      ]);
+      return;
+    }
+    setOrderDispatch(v);
+  };
+  const usCount = Math.max(b.kisUsCount, b.kisPositionsList.filter((p) => p.market === 'US').length);
+  const krCount = Math.max(b.kisKrCount, b.kisPositionsList.filter((p) => p.market === 'KR').length);
+
   return (
     <ScrollView
       style={styles.page}
@@ -113,7 +126,9 @@ export function BrokerScreen() {
     >
       <View>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text style={[T.h1]}>{t('broker.title')}</Text>
+          <Text style={[T.h1, { flexShrink: 1 }]} numberOfLines={1}>
+            {t('broker.title')}
+          </Text>
           <Pill label={t('broker.byo')} tone="blue" size="xs" />
         </View>
         <Text style={[T.meta, { marginTop: 4, lineHeight: 17 }]}>{t('broker.subtitle')}</Text>
@@ -256,10 +271,57 @@ export function BrokerScreen() {
 
           {b.kisStatus === 'connected' && b.kis ? (
             <View style={styles.accountBox}>
-              <KeyValue k={t('broker.equity')} v={fmtMoney(b.kis.totalEvaluation / (state.currency === 'USD' ? usdKrw : 1), state.currency)} />
-              <KeyValue k={t('broker.cash')} v={fmtMoney(b.kis.cash / (state.currency === 'USD' ? usdKrw : 1), state.currency)} />
-              <KeyValue k={t('broker.positions')} v={fmtNum(b.kisPositions)} />
-              <KeyValue k={t('broker.tokenOk')} v={t('common.connected')} />
+              <KeyValue
+                k={t('broker.totalKrw')}
+                v={
+                  state.currency === 'KRW'
+                    ? `₩${fmtNum(b.kis.totalEvaluation)}`
+                    : fmtMoney(b.kis.totalEvaluation / usdKrw, 'USD')
+                }
+              />
+              <KeyValue k={t('broker.krwCash')} v={`₩${fmtNum(b.kis.cash)}`} />
+              <KeyValue k={t('broker.usdCash')} v={`$${fmtNum(b.kis.usdCash ?? 0, 2)}`} />
+              <KeyValue k={t('broker.usdEquity')} v={`$${fmtNum(b.kis.usdEvaluation ?? 0, 2)}`} />
+              {b.kis.usdKrw ? <KeyValue k={t('broker.fxRate')} v={`₩${fmtNum(b.kis.usdKrw)} / $1`} /> : null}
+              <KeyValue
+                k={t('broker.holdings')}
+                v={`${t('broker.us')} ${usCount} · ${t('broker.kr')} ${krCount}`}
+              />
+            </View>
+          ) : null}
+          {b.kisStatus === 'connected' && b.kisPositionsList.length ? (
+            <View style={styles.posList}>
+              {b.kisPositionsList.map((p) => (
+                <View key={`${p.market}-${p.ticker}`} style={styles.posRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
+                    <Pill label={p.market} tone={p.market === 'US' ? 'blue' : 'neutral'} size="xs" />
+                    <Text style={[T.bodySm, { color: C.text }]} numberOfLines={1}>
+                      {p.ticker}
+                    </Text>
+                  </View>
+                  <Text style={[T.num, { fontSize: 11, color: C.textSub }]} numberOfLines={1}>
+                    {fmtNum(p.qty, p.qty % 1 === 0 ? 0 : 4)} ·{' '}
+                    {p.currency === 'USD' ? `$${fmtNum(p.marketValue, 2)}` : `₩${fmtNum(p.marketValue)}`}
+                  </Text>
+                </View>
+              ))}
+              {b.kisPositions > b.kisPositionsList.length ? (
+                <Text style={[T.meta, { fontSize: 9.5, marginTop: 4 }]}>
+                  +{b.kisPositions - b.kisPositionsList.length} {t('broker.more')}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 8, lineHeight: 14, color: C.textFaint }]}>
+            {t('broker.usOrderNote')}
+          </Text>
+          {b.kisWarnings.length ? (
+            <View style={{ marginTop: 6 }}>
+              {b.kisWarnings.slice(0, 3).map((w) => (
+                <Text key={w} style={[T.meta, { fontSize: 9.5, color: C.amberBright, lineHeight: 14 }]} numberOfLines={2}>
+                  · {w}
+                </Text>
+              ))}
             </View>
           ) : null}
           {b.kisStatus === 'error' && b.lastError ? (
@@ -270,37 +332,55 @@ export function BrokerScreen() {
         </Card>
       </View>
 
-      {/* 자동 동기화 */}
+      {/* 주문 실행 방식 */}
       <View style={{ marginTop: 18 }}>
         <SectionTitle label={t('broker.orders').toUpperCase()} />
         <Card pad={15}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[T.h3, { fontSize: 13.5 }]}>{t('broker.syncToggle')}</Text>
-              <Text style={[T.meta, { fontSize: 10, marginTop: 2, lineHeight: 14 }]} numberOfLines={2}>
-                {t('broker.ordersBody')}
-              </Text>
-            </View>
-            <Toggle value={b.mirror} onChange={setMirror} label={t('broker.syncToggle')} />
+          <Text style={[T.h3, { fontSize: 13.5 }]}>{t('broker.execMode')}</Text>
+          <Text style={[T.meta, { fontSize: 10, marginTop: 2, lineHeight: 14 }]}>{t('broker.execModeNote')}</Text>
+          <View style={{ marginTop: 10 }}>
+            <Segmented
+              options={[
+                { key: 'off', label: t('broker.dispatchOff') },
+                { key: 'confirm', label: t('broker.dispatchConfirm') },
+                { key: 'auto', label: t('broker.dispatchAuto') },
+              ]}
+              value={dispatchMode}
+              onChange={(v) => onDispatch(v as 'off' | 'confirm' | 'auto')}
+            />
           </View>
-          <Divider style={{ marginVertical: 12 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <Text style={[T.h3, { fontSize: 13.5 }]}>{t('broker.autoSync')}</Text>
-                {!state.pro ? <Pill label={t('common.pro')} tone="gold" size="xs" icon="crown" /> : null}
-              </View>
-              <Text style={[T.meta, { fontSize: 10, marginTop: 2, lineHeight: 14 }]} numberOfLines={2}>
-                {t('broker.autoSyncNote')}
-              </Text>
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 8, lineHeight: 14 }]}>
+            {dispatchMode === 'off'
+              ? t('broker.dispatchOffNote')
+              : dispatchMode === 'auto'
+                ? t('broker.autoSyncNote')
+                : t('broker.dispatchConfirmNote')}
+          </Text>
+        </Card>
+      </View>
+
+      {/* 무인 자동매매 — GitHub Actions */}
+      <View style={{ marginTop: 18 }}>
+        <SectionTitle label={t('broker.autoTradeTitle').toUpperCase()} />
+        <Card pad={15}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <View style={[styles.brokerIcon, { backgroundColor: C.greenBg, width: 32, height: 32, borderRadius: 9 }]}>
+              <Icon name="pulse" size={16} color={C.greenBright} />
             </View>
-            <Toggle value={b.autoSync} onChange={setAutoSync} label={t('broker.autoSync')} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[T.h3, { fontSize: 13.5 }]}>{t('broker.autoTradeName')}</Text>
+              <Text style={[T.meta, { fontSize: 10, marginTop: 1 }]}>{t('broker.autoTradeWhen')}</Text>
+            </View>
+            <Pill label={t('broker.autoTradeDry')} tone="amber" size="xs" />
           </View>
-          {!state.pro ? (
-            <Pressable onPress={() => openPro('broker')} focusable={false} style={{ marginTop: 10 }}>
-              <Text style={[T.meta, { fontSize: 10.5, color: C.greenBright }]}>{t('broker.proRequired')} →</Text>
-            </Pressable>
-          ) : null}
+          <Text style={[T.meta, { fontSize: 10, marginTop: 9, lineHeight: 15 }]}>{t('broker.autoTradeBody')}</Text>
+          <Divider style={{ marginVertical: 10 }} />
+          <Text style={[T.meta, { fontSize: 9.5, lineHeight: 14, color: C.textFaint }]}>
+            {t('broker.autoTradeSecrets')}
+          </Text>
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 5, lineHeight: 14 }]}>
+            AUTO_TRADE_SETUP.md · .github/workflows/auto-trade.yml
+          </Text>
         </Card>
       </View>
 
@@ -350,5 +430,21 @@ const styles = StyleSheet.create({
     borderRadius: S.radiusSm,
     paddingHorizontal: 11,
     paddingVertical: 6,
+  },
+  posList: {
+    marginTop: 8,
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: S.radiusSm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  posRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingVertical: 4,
   },
 });

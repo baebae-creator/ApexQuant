@@ -34,6 +34,7 @@ import {
   type BrokerAdapter,
   type AlpacaAccount,
   type KisAccount,
+  type KisPosition,
   type OrderIntent,
   type OrderResult,
 } from './lib/broker';
@@ -151,6 +152,10 @@ export interface BrokerState {
   kis: KisAccount | null;
   alpacaPositions: number;
   kisPositions: number;
+  kisPositionsList: KisPosition[];
+  kisUsCount: number;
+  kisKrCount: number;
+  kisWarnings: string[];
   mirror: boolean;
   autoSync: boolean;
   lastError: string | null;
@@ -233,6 +238,10 @@ export function defaultState(): Persisted {
       kis: null,
       alpacaPositions: 0,
       kisPositions: 0,
+      kisPositionsList: [],
+      kisUsCount: 0,
+      kisKrCount: 0,
+      kisWarnings: [],
       mirror: false,
       autoSync: false,
       lastError: null,
@@ -353,6 +362,8 @@ interface StoreValue {
   clearBroker: () => Promise<void>;
   setMirror: (v: boolean) => void;
   setAutoSync: (v: boolean) => void;
+  /** 주문 실행 방식 — 끔 / 확인 후 전송 / 자동 전송. */
+  setOrderDispatch: (mode: 'off' | 'confirm' | 'auto') => void;
   confirmPendingOrder: () => Promise<void>;
   cancelPendingOrder: () => void;
   runScenario: (kind: 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc') => ScenarioResult;
@@ -802,12 +813,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const adapterFor = useCallback(
     (ticker: string): BrokerAdapter | null => {
       const b = stateRef.current.broker;
-      const wantsKis = /^\d{6}$/.test(ticker);
-      if (wantsKis && b.kisStatus === 'connected' && keys.kisAppKey && keys.kisAppSecret) {
-        return new KisByoAdapter(b.kisMode, keys.kisAppKey, keys.kisAppSecret, keys.kisAccountNo, keys.kisProductCode || '01');
+      // 국내 6자리는 KIS 만, 미국 티커는 연결된 쪽(Alpaca 우선)으로 보낸다.
+      if (/^\d{6}$/.test(ticker)) {
+        if (b.kisStatus === 'connected' && keys.kisAppKey && keys.kisAppSecret) {
+          return new KisByoAdapter(b.kisMode, keys.kisAppKey, keys.kisAppSecret, keys.kisAccountNo, keys.kisProductCode || '01');
+        }
+        return null;
       }
       if (b.alpacaStatus === 'connected' && keys.alpacaKeyId && keys.alpacaSecret) {
         return new AlpacaByoAdapter(b.alpacaMode, keys.alpacaKeyId, keys.alpacaSecret);
+      }
+      if (b.kisStatus === 'connected' && keys.kisAppKey && keys.kisAppSecret) {
+        return new KisByoAdapter(b.kisMode, keys.kisAppKey, keys.kisAppSecret, keys.kisAccountNo, keys.kisProductCode || '01');
       }
       return null;
     },
@@ -1039,20 +1056,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const b = stateRef.current.broker;
     const adapter = new KisByoAdapter(b.kisMode, keys.kisAppKey, keys.kisAppSecret, keys.kisAccountNo, keys.kisProductCode || '01');
-    const res = await adapter.testConnection();
-    if (!res.ok || !res.account) {
-      update((p) => ({ ...p, broker: { ...p.broker, kisStatus: 'error', lastError: res.error ?? 'error' } }));
+    const bal = await adapter.getBalance();
+    if (!bal.ok || !bal.account) {
+      update((p) => ({ ...p, broker: { ...p.broker, kisStatus: 'error', lastError: bal.error ?? 'error' } }));
       setToast('broker.failed');
       return;
     }
-    const bal = await adapter.getBalance();
     update((p) => ({
       ...p,
       broker: {
         ...p.broker,
         kisStatus: 'connected',
-        kis: res.account ?? null,
+        kis: bal.account ?? null,
         kisPositions: bal.positions.length,
+        kisPositionsList: bal.positions.slice(0, 12),
+        kisUsCount: bal.positions.filter((p) => p.market === 'US').length,
+        kisKrCount: bal.positions.filter((p) => p.market === 'KR').length,
+        kisWarnings: bal.warnings,
         lastError: null,
       },
     }));
@@ -1072,6 +1092,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         kis: null,
         alpacaPositions: 0,
         kisPositions: 0,
+        kisPositionsList: [],
+        kisUsCount: 0,
+        kisKrCount: 0,
+        kisWarnings: [],
         mirror: false,
         lastError: null,
       },
@@ -1096,6 +1120,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       update((p) => ({ ...p, broker: { ...p.broker, autoSync: v } }));
+    },
+    [update],
+  );
+
+  /** 끔 = mirror OFF, 확인 후 전송 = mirror ON·autoSync OFF, 자동 전송 = 둘 다 ON. Pro 게이트 없이 바로 바꾼다. */
+  const setOrderDispatch = useCallback(
+    (mode: 'off' | 'confirm' | 'auto') => {
+      update((p) => ({
+        ...p,
+        broker: { ...p.broker, mirror: mode !== 'off', autoSync: mode === 'auto' },
+      }));
     },
     [update],
   );
@@ -1355,6 +1390,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     clearBroker,
     setMirror,
     setAutoSync,
+    setOrderDispatch,
     confirmPendingOrder,
     cancelPendingOrder,
     runScenario,
