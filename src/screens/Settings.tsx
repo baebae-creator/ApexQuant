@@ -9,7 +9,7 @@ import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented, 
 import { Icon } from '../components/Icon';
 import { StrategyRules } from '../components/StrategyRules';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.2';
 
 export function SettingsScreen() {
   const {
