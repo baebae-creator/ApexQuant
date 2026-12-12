@@ -78,6 +78,8 @@ export interface KisPosition {
   ticker: string;
   name: string;
   qty: number;
+  /** 평균 매입 단가(미국은 USD, 국내는 KRW). */
+  avgPrice: number;
   marketValue: number;
   pnl: number;
   market: KisMarket;
@@ -274,6 +276,7 @@ export class KisByoAdapter implements BrokerAdapter {
             ticker: String(p.pdno ?? ''),
             name: String(p.prdt_name ?? ''),
             qty: num(p.hldg_qty),
+            avgPrice: num(p.pchs_avg_pric),
             marketValue: num(p.evlu_amt),
             pnl: num(p.evlu_pfls_amt),
             market: 'KR' as const,
@@ -346,6 +349,7 @@ export class KisByoAdapter implements BrokerAdapter {
                 ticker: key,
                 name: String(p.ovrs_item_name ?? p.prdt_name ?? ticker),
                 qty,
+                avgPrice: num(p.pchs_avg_pric),
                 marketValue: num(p.ovrs_stck_evlu_amt ?? p.frcr_evlu_amt2),
                 pnl: num(p.frcr_evlu_pfls_amt ?? p.evlu_pfls_amt2),
                 market: 'US',

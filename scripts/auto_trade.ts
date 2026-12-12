@@ -128,7 +128,7 @@ async function readBrokerSnapshot(adapter: BrokerAdapter, provider: BrokerProvid
       equityUsd: usdCash + usdEval,
       positions: balance.positions
         .filter((p) => p.market === 'US')
-        .map((p) => ({ ticker: p.ticker, qty: p.qty, avgPrice: 0, marketValue: p.marketValue })),
+        .map((p) => ({ ticker: p.ticker, qty: p.qty, avgPrice: p.avgPrice, marketValue: p.marketValue })),
     };
   }
   throw new Error(`지원하지 않는 브로커: ${provider}`);
