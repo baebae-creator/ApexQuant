@@ -67,7 +67,9 @@ jobs:
         working-directory: android
         run: |
           printf '\ndependencies {\n    implementation "com.android.billingclient:billing:9.2.1"\n}\n' >> app/build.gradle
+          printf '\n# Play Billing library: keep the client classes so R8 does not strip them\n-keep class com.android.billingclient.** { *; }\n-dontwarn com.android.billingclient.**\n' >> app/proguard-rules.pro
           tail -6 app/build.gradle
+          tail -4 app/proguard-rules.pro
 
       - name: Drop debug signing from release (unsigned bundle)
         working-directory: android
