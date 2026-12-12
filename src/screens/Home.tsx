@@ -16,7 +16,10 @@ import { fmtMoney, fmtPct, fmtTimeAgo, fmtUsdPrice } from '../lib/format';
 import { WATCHLIST } from '../data/universe';
 import { Card, Divider, Pill, SectionTitle, Btn } from '../components/UI';
 import { Icon } from '../components/Icon';
-import { AllocationBar, Sparkline } from '../components/Charts';
+import { Sparkline } from '../components/Charts';
+import { BriefingCard } from '../components/BriefingCard';
+import { AllocationGauge } from '../components/AllocationGauge';
+import { SectorHeatmap } from '../components/SectorHeatmap';
 
 export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const {
@@ -89,6 +92,9 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
           </Pressable>
         </View>
       </View>
+
+      {/* AI 한 줄 브리핑 */}
+      <BriefingCard />
 
       {/* 총자산 */}
       <Card style={styles.hero} pad={17}>
@@ -166,6 +172,9 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
         </Card>
       </View>
 
+      {/* 자산 배분 게이지 — 주식 / 금 / 현금·MMF 현재 vs 목표 */}
+      <AllocationGauge />
+
       {/* 트랙 배분 */}
       <Card style={{ marginTop: 10 }} pad={15}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -174,13 +183,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             {t('common.cash')} {fmtMoney(state.book.cash, currency)}
           </Text>
         </View>
-        <View style={{ marginTop: 11 }}>
-          <AllocationBar
-            segments={allocation.map((a) => ({ value: a.value, color: TRACK_COLORS[a.track] ?? C.slate }))}
-            height={12}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 7 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
           <Text style={[T.meta, { fontSize: 9.5 }]}>{t('engine.trackCaps')}</Text>
           <Text style={[T.meta, { fontSize: 9.5 }]} numberOfLines={1}>
             {Math.round(state.tuning.longMaxPct * 100)}% / {Math.round(state.tuning.bounceMaxPct * 100)}% / {Math.round(state.tuning.vaccineMaxPct * 100)}%
@@ -206,6 +209,9 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
           ))}
         </View>
       </Card>
+
+      {/* 미국 테마 히트맵 */}
+      <SectorHeatmap />
 
       {/* 워터폴 */}
       <Card style={{ marginTop: 10 }} pad={15}>

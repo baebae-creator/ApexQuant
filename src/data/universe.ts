@@ -34,19 +34,26 @@ export type SectorKey =
   | 'CONSUMER_TECH'
   | 'FINTECH'
   | 'CRYPTO'
-  | 'DEFENSE';
+  | 'DEFENSE'
+  | 'ENERGY_MATERIALS'
+  | 'DEFENSE_SPACE'
+  | 'FINANCIALS'
+  | 'HEALTHCARE_STAPLES';
 
+/** 로테이션 타일 12칸 — 히트맵과 RS 막대가 같은 순서를 쓴다. */
 export const SECTORS: SectorKey[] = [
   'SEMICONDUCTOR',
+  'AI_SOFTWARE',
   'SMR_FOUNDRY_POWER',
   'ROBOTICS',
-  'BCI',
   'GENETICS_BIO',
-  'VACCINE_BIO',
-  'AI_SOFTWARE',
-  'CONSUMER_TECH',
+  'BCI',
   'FINTECH',
-  'CRYPTO',
+  'CONSUMER_TECH',
+  'ENERGY_MATERIALS',
+  'DEFENSE_SPACE',
+  'FINANCIALS',
+  'HEALTHCARE_STAPLES',
 ];
 
 /** 화면 기본 관심 종목(홈). GLD 는 금 대기 자산 확인용. */
@@ -223,20 +230,105 @@ export const UNIVERSE: UniverseSeed[] = [
     fallbackPrice: 286.4, fallbackRs: { m1: 0.01, m3: 0.04, m6: 0.09, m12: 0.14 },
   },
 
-  // --- FINTECH ---
-  {
-    ticker: 'JPM', name: 'JPMorgan Chase', sector: 'FINTECH', assetClass: 'EQUITY',
-    marketCap: 820_000_000_000, avgDailyDollarVol: 10_000_000_000,
-    revenueGrowthYoy: 0.08, earningsGrowthYoy: 0.1, cashRunwayYears: 5,
-    coreMoatIntact: true, isCoreAnchor: true,
-    fallbackPrice: 312.6, fallbackRs: { m1: 0.01, m3: 0.05, m6: 0.1, m12: 0.16 },
-  },
+  // --- FINTECH (결제·가상자산 외 금융은 FINANCIALS 로 따로 둔다) ---
   {
     ticker: 'V', name: 'Visa', sector: 'FINTECH', assetClass: 'EQUITY',
     marketCap: 610_000_000_000, avgDailyDollarVol: 8_000_000_000,
     revenueGrowthYoy: 0.1, earningsGrowthYoy: 0.12, cashRunwayYears: 5,
     coreMoatIntact: true, isCoreAnchor: true,
     fallbackPrice: 342.1, fallbackRs: { m1: 0.0, m3: 0.03, m6: 0.07, m12: 0.12 },
+  },
+
+  // --- ENERGY_MATERIALS (하락·인플레 국면의 로테이션 수혜) ---
+  {
+    ticker: 'XOM', name: 'Exxon Mobil', sector: 'ENERGY_MATERIALS', assetClass: 'EQUITY',
+    marketCap: 650_000_000_000, avgDailyDollarVol: 10_000_000_000,
+    revenueGrowthYoy: -0.02, earningsGrowthYoy: -0.05, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 152.5, fallbackRs: { m1: -0.02, m3: -0.05, m6: -0.1, m12: -0.15 },
+  },
+  {
+    ticker: 'CVX', name: 'Chevron', sector: 'ENERGY_MATERIALS', assetClass: 'EQUITY',
+    marketCap: 355_000_000_000, avgDailyDollarVol: 7_000_000_000,
+    revenueGrowthYoy: -0.03, earningsGrowthYoy: -0.06, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 198.5, fallbackRs: { m1: -0.02, m3: -0.06, m6: -0.12, m12: -0.18 },
+  },
+  {
+    ticker: 'FCX', name: 'Freeport-McMoRan', sector: 'ENERGY_MATERIALS', assetClass: 'EQUITY',
+    marketCap: 73_000_000_000, avgDailyDollarVol: 1_600_000_000,
+    revenueGrowthYoy: 0.06, earningsGrowthYoy: 0.1, cashRunwayYears: 3,
+    coreMoatIntact: false, isCoreAnchor: false,
+    fallbackPrice: 51.0, fallbackRs: { m1: -0.04, m3: -0.1, m6: -0.18, m12: -0.22 },
+  },
+
+  // --- DEFENSE_SPACE (지정학 리스크 국면의 방어 로테이션) ---
+  {
+    ticker: 'LMT', name: 'Lockheed Martin', sector: 'DEFENSE_SPACE', assetClass: 'EQUITY',
+    marketCap: 145_000_000_000, avgDailyDollarVol: 2_400_000_000,
+    revenueGrowthYoy: 0.05, earningsGrowthYoy: 0.05, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 610.3, fallbackRs: { m1: 0.01, m3: 0.05, m6: 0.1, m12: 0.14 },
+  },
+  {
+    ticker: 'RTX', name: 'RTX Corp', sector: 'DEFENSE_SPACE', assetClass: 'EQUITY',
+    marketCap: 275_000_000_000, avgDailyDollarVol: 4_000_000_000,
+    revenueGrowthYoy: 0.08, earningsGrowthYoy: 0.1, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 206.0, fallbackRs: { m1: 0.02, m3: 0.06, m6: 0.12, m12: 0.18 },
+  },
+  {
+    ticker: 'NOC', name: 'Northrop Grumman', sector: 'DEFENSE_SPACE', assetClass: 'EQUITY',
+    marketCap: 83_000_000_000, avgDailyDollarVol: 1_300_000_000,
+    revenueGrowthYoy: 0.03, earningsGrowthYoy: 0.04, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: false,
+    fallbackPrice: 568.5, fallbackRs: { m1: 0.0, m3: 0.02, m6: 0.05, m12: 0.08 },
+  },
+
+  // --- FINANCIALS (금리 상승·가치 로테이션) ---
+  {
+    ticker: 'JPM', name: 'JPMorgan Chase', sector: 'FINANCIALS', assetClass: 'EQUITY',
+    marketCap: 820_000_000_000, avgDailyDollarVol: 10_000_000_000,
+    revenueGrowthYoy: 0.08, earningsGrowthYoy: 0.1, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 302.9, fallbackRs: { m1: 0.01, m3: 0.05, m6: 0.1, m12: 0.16 },
+  },
+  {
+    ticker: 'BRK-B', name: 'Berkshire Hathaway', sector: 'FINANCIALS', assetClass: 'EQUITY',
+    marketCap: 1_210_000_000_000, avgDailyDollarVol: 6_000_000_000,
+    revenueGrowthYoy: 0.05, earningsGrowthYoy: 0.09, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 560.7, fallbackRs: { m1: 0.01, m3: 0.06, m6: 0.1, m12: 0.16 },
+  },
+  {
+    ticker: 'GS', name: 'Goldman Sachs', sector: 'FINANCIALS', assetClass: 'EQUITY',
+    marketCap: 250_000_000_000, avgDailyDollarVol: 3_500_000_000,
+    revenueGrowthYoy: 0.12, earningsGrowthYoy: 0.18, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: false,
+    fallbackPrice: 792.5, fallbackRs: { m1: -0.03, m3: -0.08, m6: -0.12, m12: -0.1 },
+  },
+
+  // --- HEALTHCARE_STAPLES (수비 로테이션 — 금리·경기 둔화 국면) ---
+  {
+    ticker: 'LLY', name: 'Eli Lilly', sector: 'HEALTHCARE_STAPLES', assetClass: 'EQUITY',
+    marketCap: 1_310_000_000_000, avgDailyDollarVol: 6_000_000_000,
+    revenueGrowthYoy: 0.32, earningsGrowthYoy: 0.5, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 1_374.9, fallbackRs: { m1: 0.05, m3: 0.12, m6: 0.22, m12: 0.35 },
+  },
+  {
+    ticker: 'COST', name: 'Costco', sector: 'HEALTHCARE_STAPLES', assetClass: 'EQUITY',
+    marketCap: 465_000_000_000, avgDailyDollarVol: 3_200_000_000,
+    revenueGrowthYoy: 0.08, earningsGrowthYoy: 0.11, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: true,
+    fallbackPrice: 1_048.9, fallbackRs: { m1: 0.01, m3: 0.04, m6: 0.07, m12: 0.1 },
+  },
+  {
+    ticker: 'PG', name: 'Procter & Gamble', sector: 'HEALTHCARE_STAPLES', assetClass: 'EQUITY',
+    marketCap: 405_000_000_000, avgDailyDollarVol: 2_600_000_000,
+    revenueGrowthYoy: 0.02, earningsGrowthYoy: 0.03, cashRunwayYears: 5,
+    coreMoatIntact: true, isCoreAnchor: false,
+    fallbackPrice: 173.1, fallbackRs: { m1: 0.02, m3: 0.05, m6: 0.06, m12: 0.08 },
   },
 
   // --- CRYPTO / DEFENSE ---
@@ -272,6 +364,10 @@ export const SECTOR_LABEL_KEY: Record<string, string> = {
   FINTECH: 'sector.FINTECH',
   CRYPTO: 'sector.CRYPTO',
   DEFENSE: 'sector.DEFENSE',
+  ENERGY_MATERIALS: 'sector.ENERGY_MATERIALS',
+  DEFENSE_SPACE: 'sector.DEFENSE_SPACE',
+  FINANCIALS: 'sector.FINANCIALS',
+  HEALTHCARE_STAPLES: 'sector.HEALTHCARE_STAPLES',
 };
 
 /** 2020-03-11 WHO 팬데믹 선언 이후 경과 연수(전략의 11~15년 창). */

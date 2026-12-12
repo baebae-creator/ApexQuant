@@ -26,6 +26,8 @@ export type IconName =
   | 'eyeOff'
   | 'plug'
   | 'search'
+  | 'grid'
+  | 'target'
   | 'flask';
 
 export function Icon({
@@ -170,6 +172,26 @@ export function Icon({
           <>
             <Circle cx="11" cy="11" r="6.5" {...p} />
             <Line x1="16" y1="16" x2="21" y2="21" {...p} />
+          </>
+        );
+      case 'grid':
+        return (
+          <>
+            <Rect x="3.5" y="3.5" width="7" height="7" rx="1.6" {...p} />
+            <Rect x="13.5" y="3.5" width="7" height="7" rx="1.6" {...p} />
+            <Rect x="3.5" y="13.5" width="7" height="7" rx="1.6" {...p} />
+            <Rect x="13.5" y="13.5" width="7" height="7" rx="1.6" {...p} />
+          </>
+        );
+      case 'target':
+        return (
+          <>
+            <Circle cx="12" cy="12" r="8" {...p} />
+            <Circle cx="12" cy="12" r="3.4" {...p} />
+            <Line x1="12" y1="2" x2="12" y2="5" {...p} />
+            <Line x1="12" y1="19" x2="12" y2="22" {...p} />
+            <Line x1="2" y1="12" x2="5" y2="12" {...p} />
+            <Line x1="19" y1="12" x2="22" y2="12" {...p} />
           </>
         );
       case 'flask':

@@ -45,6 +45,24 @@ export function fmtUsdPrice(v: number): string {
   return `$${v.toLocaleString('en-US', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
+/** 시총·거래대금 같은 큰 금액 — $4.5T / $42.0B / $500M. */
+export function fmtCompactUsd(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return '—';
+  const units: [number, string][] = [
+    [1e12, 'T'],
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'K'],
+  ];
+  for (const [div, suffix] of units) {
+    if (v >= div) {
+      const n = v / div;
+      return `$${n >= 100 ? Math.round(n).toString() : n.toFixed(1)}${suffix}`;
+    }
+  }
+  return `$${Math.round(v)}`;
+}
+
 export function fmtTimeAgo(ts: number | null, lang: 'en' | 'ko', now = Date.now()): string {
   if (!ts) return lang === 'ko' ? '없음' : 'never';
   const diff = Math.max(0, now - ts);

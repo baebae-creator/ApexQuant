@@ -14,11 +14,18 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 
 ## What is in the app
 
-### 1. Home — Portfolio & Waterfall
+### 1. Home — Portfolio, AI briefing & rotation
+- **AI one-line briefing** at the top: one sentence built from live Yahoo data by the rule engine
+  (S&P vs 200-day, VIX, leading sector, BTC cycle) with a risk-on / neutral / caution / risk-off
+  verdict. No server call; generated in EN and KO from the i18n dictionary.
 - Total paper NAV, today's P&L, total return, NAV sparkline.
 - Market regime (NORMAL / OVERHEAT / PANIC) from S&P 500 vs its 200-day MA and VIX.
 - **BTC 4-year cycle badge** — `2026 · STRICT NO HOLD`.
+- **Asset allocation gauge** — Stock (`5x Long` + crash bounce + vaccine) vs Gold (`GLD`, 15% target)
+  vs Cash/MMF (3.5%), current weight against the target tick and drift in points.
 - 3+1 track allocation: `LONG_400X`, `CRASH_BOUNCE`, `PANDEMIC_VACCINE`, `CASH/GOLD`.
+- **12-sector US theme heatmap** (3×4) — day change as colour intensity, live RS rank per tile;
+  tap a tile for its constituent tickers, tap a ticker for the detail sheet.
 - Waterfall reserve: cash / MMF first, then gold, with the gold-only-for-deep-discount rule.
 - Live watchlist (NVDA, MSFT, AAPL, PFE, IBIT, GLD) with per-symbol sparkline and daily change.
 - Open positions with track, shares, average price and P&L.
@@ -33,14 +40,18 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
   ON / OFF, and execution mode (signal alert only / paper auto / BYO-API with confirmation).
   Touching any custom rule flips the badge to **Custom**. The values are written straight into
   `StrategyConfig`, so scans and the scenario lab change with them.
+- **Strict selection · 4 lines** — the four gates the engine actually applies, checked with live
+  numbers on the top-ranked candidate: liquidity & size, trend or deep discount, cashflow & moat,
+  BTC 4-year gate.
 - **Live quotes** — Yahoo Finance on app start, on returning to the foreground, and every 60s while
   active; the Home and Engine headers show `LIVE · HH:MM:SS` or `OFFLINE DATA`.
 - **BTC 4-year cycle card** (2026–2029) and forced-exit rule.
 - Today's active signals from the engine, with one-tap paper execution, dismiss, and
   "execute all". Auto-execute toggle for scans.
 - **Sector leadership (live RS)** — 1m 25% · 3m 45% · 6m 30% blended relative strength across
-  SEMICONDUCTOR, SMR_FOUNDRY_POWER, ROBOTICS, BCI, GENETICS_BIO, AI_SOFTWARE, CONSUMER_TECH,
-  FINTECH, CRYPTO. Leader +10, runner-up +5 bonus.
+  12 rotation sectors: SEMICONDUCTOR, AI_SOFTWARE, SMR_FOUNDRY_POWER, ROBOTICS, GENETICS_BIO, BCI,
+  FINTECH, CONSUMER_TECH plus ENERGY_MATERIALS (XOM/CVX/FCX), DEFENSE_SPACE (LMT/RTX/NOC),
+  FINANCIALS (JPM/BRK-B/GS) and HEALTHCARE_STAPLES (LLY/COST/PG). Leader +10, runner-up +5 bonus.
 - **LeadStockScorer leaderboard** with momentum, quality, cash runway, moat and sector bonus.
 - **Scenario lab** — replay Pandemic 12.5y, Long −20%, Crash −55%, Overheat lock, BTC no-hold
   in isolation, without touching the paper book.
@@ -127,7 +138,8 @@ they exclude taxes, slippage and fees. Past performance does not predict future 
 
 ```bash
 npm install
-npm test                 # 52 unit tests: engine + presets/rules + broker + indicators + scaler (node:test + tsx)
+npm test                 # 71 unit tests: engine + presets/rules + broker + indicators + scaler
+                         # + briefing / allocation / 12-sector heatmap (node:test + tsx)
 npx tsc --noEmit         # 0 errors
 npm run web              # web preview
 npx expo run:android     # local Android build (needs SDK)
@@ -136,6 +148,10 @@ npx expo run:android     # local Android build (needs SDK)
 ### Verification artifacts
 - `test/tripleEngine.test.ts` — BTC cycle, sector RS, scorer, vaccine pool, all three tracks,
   waterfall, HWM, regime, signal application.
+- `test/briefing.test.ts` / `allocation.test.ts` / `sectors.test.ts` — one-line briefing tones,
+  allocation targets & drift, and the 12-sector heatmap (ranks, day-change averaging, colours).
+- `shots/apk3/412x915_*.png` — EN/KO home briefing, allocation gauge, 12-sector heatmap,
+  sector drill sheet, strategy portfolio cards and the 4-line criteria card.
 - `shots/412x915_*.png`, `shots/360x800_*.png` — onboarding, Home, Engine (scanned, sectors,
   backtest, scenario), Broker, Settings, Pro at 412×915 and 360×800.
 - `scripts/shoot.py` — Playwright capture script; `scripts/quote_proxy.py` + `qa/fixtures/`

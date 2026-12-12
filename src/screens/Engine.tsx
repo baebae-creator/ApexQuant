@@ -13,6 +13,7 @@ import { Btn, Card, Divider, InfoNote, Pill, SectionTitle, Toggle } from '../com
 import { Icon } from '../components/Icon';
 import { AnnualBars, SectorBars } from '../components/Charts';
 import { StrategyRules } from '../components/StrategyRules';
+import { SelectionCriteria } from '../components/SelectionCriteria';
 
 type ScenarioKind = 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc';
 const SCENARIOS: ScenarioKind[] = ['pandemic', 'long', 'bounce', 'overheat', 'btc'];
@@ -123,6 +124,9 @@ export function EngineScreen() {
       <View style={{ marginTop: 14 }}>
         <StrategyRules />
       </View>
+
+      {/* 엄격 선정 기준 4줄 — 1위 후보를 실제 숫자로 검사 */}
+      <SelectionCriteria />
 
       {/* BTC 4년 주기 */}
       <Card style={{ marginTop: 12 }} pad={15} tone={btcRule === 'HOLD' ? 'green' : 'red'}>

@@ -158,7 +158,7 @@ export function SectorBars({
   const max = rows.length ? Math.max(...rows.map((r) => r[1]), 1) : 1;
   return (
     <View style={{ gap: 7 }}>
-      {rows.slice(0, 8).map(([sector, score]) => {
+      {rows.slice(0, 12).map(([sector, score]) => {
         const on = sector === leader;
         const second = sector === runnerUp;
         const color = on ? C.green : second ? C.blue : C.slate;

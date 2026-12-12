@@ -40,8 +40,9 @@ export function StrategyRules() {
       </View>
       <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 5 }]}>{t('rules.subtitle')}</Text>
 
-      {/* 프리셋 3종 */}
-      <View style={{ gap: 6, marginTop: 11 }}>
+      {/* 프리셋 3종 — 전략 포트폴리오 카드 */}
+      <Text style={[T.micro, { fontSize: 9, marginTop: 12 }]}>{t('portfolio.title').toUpperCase()}</Text>
+      <View style={{ gap: 7, marginTop: 8 }}>
         {PRESETS.map((p) => {
           const on = presetId === p.id;
           return (
@@ -54,16 +55,30 @@ export function StrategyRules() {
               style={[styles.preset, on && styles.presetOn]}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[T.bodySm, { color: on ? C.text : C.textSub, fontWeight: '700', flexShrink: 1 }]} numberOfLines={1}>
-                  {t(p.nameKey)}
-                </Text>
-                {p.recommended ? <Pill label={t('rules.recommended')} tone="green" size="xs" /> : null}
-                <View style={{ flex: 1 }} />
+                <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text
+                    style={[T.bodySm, { color: on ? C.text : C.textSub, fontWeight: '700', flexShrink: 1, fontSize: 13 }]}
+                    numberOfLines={1}
+                  >
+                    {t(p.nameKey)}
+                  </Text>
+                  {p.recommended ? <Pill label={t('rules.recommended')} tone="green" size="xs" /> : null}
+                </View>
                 {on ? <Icon name="check" size={13} color={C.greenBright} strokeWidth={2.6} /> : null}
               </View>
-              <Text style={[T.meta, { fontSize: 9.5, lineHeight: 13.5, marginTop: 3, color: on ? C.textSub : C.textFaint }]} numberOfLines={2}>
-                {t(p.summaryKey)}
-              </Text>
+
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+                <Pill label={`5x Long ${Math.round(p.longMaxPct * 100)}%`} tone={on ? 'green' : 'neutral'} size="xs" />
+                <Pill label={`Disc ${Math.round(p.discountPct * 100)}%`} tone="neutral" size="xs" />
+                <Pill label={`Bounce ${signed(p.crashDrawdownPct)}`} tone="neutral" size="xs" />
+                <Pill label={`TP ${signed(p.takeProfitPct)}`} tone="neutral" size="xs" />
+                <Pill label={`SL ${p.stopLossEnabled ? signed(p.stopLossPct) : 'OFF'}`} tone="neutral" size="xs" />
+                <Pill
+                  label={`BTC 4Y ${p.btcCycleGate ? 'ON' : 'OFF'}`}
+                  tone={p.btcCycleGate ? 'blue' : 'neutral'}
+                  size="xs"
+                />
+              </View>
             </Pressable>
           );
         })}
