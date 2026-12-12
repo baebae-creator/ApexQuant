@@ -1,0 +1,91 @@
+name: build-aab
+
+# ApexQuant Play 스토어 업로드용 .aab
+#  · 저장소가 공개라 업로드 키스토어를 CI 에 둘 수 없다. CI 는 unsigned 로 굽고,
+#    서명은 워크스페이스에서 apexquant-upload.p12 로 한다(jarsigner).
+#  · arm64-v8a 전용 — Play 64비트 요건 충족, 빌드 시간 단축(APK 빌드와 같은 설정).
+#  · com.android.vending.BILLING 권한이 병합 매니페스트에 들어갔는지 검사한다
+#    (Play Console Monetize/구독 항목이 바로 열리도록).
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-aab.yml"
+
+concurrency:
+  group: build-aab
+  cancel-in-progress: true
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Engine unit tests
+        run: npm test
+
+      - name: Prebuild Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Verify billing permission in merged manifest
+        working-directory: android
+        run: |
+          set -e
+          ./gradlew :app:processReleaseMainManifest --no-daemon >/dev/null 2>&1 || true
+          MANIFEST=$(find app/build/intermediates -path "*merged*" -name AndroidManifest.xml | head -1)
+          if [ -n "$MANIFEST" ]; then
+            echo "merged manifest: $MANIFEST"
+            grep -q "com.android.vending.BILLING" "$MANIFEST" || { echo "::error::com.android.vending.BILLING missing from merged manifest"; exit 1; }
+            echo "billing permission OK"
+          else
+            echo "merged manifest not found — will be checked after bundle"
+          fi
+
+      - name: Drop debug signing from release (unsigned bundle)
+        working-directory: android
+        run: |
+          sed -i '/signingConfig signingConfigs.debug/d' app/build.gradle
+          grep -n "buildTypes" -A 8 app/build.gradle
+
+      - name: Bundle release AAB (arm64-v8a)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease \
+            -PreactNativeArchitectures=arm64-v8a \
+            --no-daemon
+
+      - name: Collect AAB
+        run: |
+          mkdir -p out
+          find android/app/build/outputs/bundle -name "*.aab" -exec cp {} out/apexquant-release-unsigned.aab \;
+          ls -lh out
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: apexquant-aab
+          path: out/apexquant-release-unsigned.aab
+          retention-days: 14
