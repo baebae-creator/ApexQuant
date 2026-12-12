@@ -283,16 +283,30 @@ export async function loadQuote(symbol: string, opts: { force?: boolean } = {}):
   const cached = cache.get(symbol);
   if (!opts.force && cached && Date.now() - cached.at < CACHE_MS) return cached.quote;
   const live = await fetchChart(symbol);
-  const quote = live ?? (symbol === '^GSPC' ? FALLBACK_SPX() : symbol === '^VIX' ? FALLBACK_VIX() : fallbackQuote(symbol));
+  if (live) {
+    cache.set(symbol, { quote: live, at: Date.now() });
+    return live;
+  }
+  // 마지막으로 성공한 실제 시세가 있으면 그대로 쓴다. 합성 시세로 갈아치우면
+  // 화면이 갑자기 OFFLINE 으로 바뀌고 가짜 가격을 보여 주게 된다.
+  if (cached) return cached.quote;
+  const quote = symbol === '^GSPC' ? FALLBACK_SPX() : symbol === '^VIX' ? FALLBACK_VIX() : fallbackQuote(symbol);
   cache.set(symbol, { quote, at: Date.now() });
   return quote;
 }
 
 export async function loadMarket(
   symbols: string[] = WATCHLIST,
-  opts: { force?: boolean; onProgress?: (done: number, total: number) => void } = {},
+  opts: {
+    force?: boolean;
+    /** 관심 종목·지수만 새로 받는다(60초 자동 갱신용 — 유니버스 30여 종목은 건너뛴다). */
+    light?: boolean;
+    onProgress?: (done: number, total: number) => void;
+  } = {},
 ): Promise<MarketData> {
-  const all = [...new Set([...symbols, ...UNIVERSE.map((u) => u.ticker), '^GSPC', '^VIX'])];
+  const all = opts.light
+    ? [...new Set([...symbols, '^GSPC', '^VIX'])]
+    : [...new Set([...symbols, ...UNIVERSE.map((u) => u.ticker), '^GSPC', '^VIX'])];
   const quotes: Record<string, Quote> = {};
   const total = all.length;
   let done = 0;
@@ -322,7 +336,9 @@ export async function loadMarket(
   }
 
   const offline = Object.values(quotes).some((q) => q.source === 'fallback');
-  return { quotes, spx, vix, usdKrw, offline, fetchedAt: Date.now() };
+  // 화면의 `LIVE · HH:MM:SS` 는 마지막으로 실제 시세를 받은 시각을 보여 준다(캐시면 그 시각 그대로).
+  const fetchedAt = Object.values(quotes).reduce((max, q) => Math.max(max, q.asOf), 0) || Date.now();
+  return { quotes, spx, vix, usdKrw, offline, fetchedAt };
 }
 
 export function quoteFor(market: MarketData | null, symbol: string): Quote | null {

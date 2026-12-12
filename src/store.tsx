@@ -7,6 +7,7 @@
  * · 보유·설정·시그널은 기기를 떠나지 않는다.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
 import React, {
   createContext,
   useCallback,
@@ -26,7 +27,7 @@ import {
   type StrategyConfig,
   type UniverseCandidate,
 } from './engine/tripleEngine';
-import { I18nProvider, type Lang } from './i18n';
+import { translate, I18nProvider, type Lang } from './i18n';
 import {
   AlpacaByoAdapter,
   KisByoAdapter,
@@ -38,7 +39,18 @@ import {
 } from './lib/broker';
 import { EMPTY_KEYS, clearKeys, loadKeys, saveKey, type BrokerKeys } from './lib/keys';
 import { loadMarket, type MarketData } from './lib/quotes';
-import { setKrwRate } from './lib/format';
+import { fmtMoney, setKrwRate } from './lib/format';
+import {
+  DEFAULT_RULES,
+  applyRulesToConfig,
+  matchPreset,
+  presetById,
+  rulesOf,
+  type ExecutionMode,
+  type PresetBadge,
+  type PresetId,
+  type RuleSet,
+} from './engine/presets';
 import {
   buildRecords,
   buildSnapshots,
@@ -51,19 +63,21 @@ import {
   signalTitleKey,
   type RegimeInfo,
 } from './lib/strategy';
-import { WATCHLIST } from './data/universe';
+import { BY_TICKER, WATCHLIST } from './data/universe';
 
 const STORAGE_KEY = 'apexquant.state.v1';
+
+/** 검수용 고정 시세 모드 — 웹 스크린샷 때 Yahoo 자동 호출을 멈춘다. */
+const QA_OFFLINE = typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_QA_OFFLINE === '1';
 
 export type Tab = 'home' | 'engine' | 'broker' | 'settings';
 export type ProReason = 'general' | 'broker' | 'signals';
 
-export interface StrategyTuning {
-  longMaxPct: number;
+export interface StrategyTuning extends RuleSet {
   bounceMaxPct: number;
   vaccineMaxPct: number;
-  discountPct: number;
   mmfRate: number;
+  executionMode: ExecutionMode;
 }
 
 export interface NavPoint {
@@ -157,12 +171,37 @@ export interface Persisted {
 }
 
 const defaultTuning: StrategyTuning = {
-  longMaxPct: 0.65,
+  ...DEFAULT_RULES,
   bounceMaxPct: 0.15,
   vaccineMaxPct: 0.15,
-  discountPct: 0.2,
   mmfRate: 0.035,
+  executionMode: 'SIGNAL_ONLY',
 };
+
+/** 저장값 검증 — 예전 저장본에 없던 규칙 키는 기본값으로 채운다. */
+function sanitizeTuning(raw: Partial<StrategyTuning> | undefined): StrategyTuning {
+  const base = { ...defaultTuning };
+  if (!raw || typeof raw !== 'object') return base;
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+  const mode: ExecutionMode =
+    raw.executionMode === 'PAPER_AUTO' || raw.executionMode === 'BYO_CONFIRM' || raw.executionMode === 'SIGNAL_ONLY'
+      ? raw.executionMode
+      : base.executionMode;
+  return {
+    longMaxPct: clampPct(num(raw.longMaxPct, base.longMaxPct), 0.1, 0.9),
+    bounceMaxPct: clampPct(num(raw.bounceMaxPct, base.bounceMaxPct), 0.05, 0.4),
+    vaccineMaxPct: clampPct(num(raw.vaccineMaxPct, base.vaccineMaxPct), 0.05, 0.4),
+    discountPct: clampPct(num(raw.discountPct, base.discountPct), 0.05, 0.6),
+    mmfRate: clampPct(num(raw.mmfRate, base.mmfRate), 0, 0.1),
+    takeProfitPct: clampPct(num(raw.takeProfitPct, base.takeProfitPct), 1, 10),
+    crashDrawdownPct: clampPct(num(raw.crashDrawdownPct, base.crashDrawdownPct), -0.8, -0.1),
+    stopLossEnabled: bool(raw.stopLossEnabled, base.stopLossEnabled),
+    stopLossPct: clampPct(num(raw.stopLossPct, base.stopLossPct), -0.5, -0.02),
+    btcCycleGate: bool(raw.btcCycleGate, base.btcCycleGate),
+    executionMode: mode,
+  };
+}
 
 export function defaultState(): Persisted {
   return {
@@ -210,7 +249,11 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
     ...raw,
     lang: raw.lang === 'ko' ? 'ko' : 'en',
     currency: raw.currency === 'KRW' ? 'KRW' : 'USD',
-    tuning: { ...base.tuning, ...(raw.tuning ?? {}) },
+    tuning: sanitizeTuning(raw.tuning),
+    autoExecute:
+      typeof raw.autoExecute === 'boolean'
+        ? raw.autoExecute
+        : sanitizeTuning(raw.tuning).executionMode === 'PAPER_AUTO',
     book: {
       ...base.book,
       ...book,
@@ -240,13 +283,15 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
 
 export function configFor(state: Persisted): StrategyConfig {
   const cfg = defaultStrategyConfig(state.book.startCash);
-  cfg.long400xMaxAllocRatio = state.tuning.longMaxPct;
+  // 프리셋·커스텀 규칙(5x 롱 비중·할인·급락선·익절·손절·BTC 게이트)을 그대로 옮긴다.
+  applyRulesToConfig(cfg, rulesOf(state.tuning));
   cfg.bounceMaxAllocRatio = state.tuning.bounceMaxPct;
   cfg.pandemicMaxAllocRatio = state.tuning.vaccineMaxPct;
-  cfg.longDiscountThreshold = state.tuning.discountPct;
   cfg.cashMmfAnnualRate = state.tuning.mmfRate;
+  cfg.executionMode = state.tuning.executionMode;
   return cfg;
 }
+
 
 export function engineFromBook(state: Persisted): GuruPickTripleEngine {
   const engine = GuruPickTripleEngine.fromState(configFor(state), state.book.cash, state.book.positions);
@@ -286,7 +331,14 @@ interface StoreValue {
   replayOnboarding: () => void;
   setPro: (v: boolean) => void;
   setTuning: (patch: Partial<StrategyTuning>) => void;
+  applyPreset: (id: PresetId) => void;
+  setExecutionMode: (mode: ExecutionMode) => void;
   setAutoExecute: (v: boolean) => void;
+  detailTicker: string | null;
+  openDetail: (ticker: string) => void;
+  closeDetail: () => void;
+  paperBuy: (ticker: string) => void;
+  presetId: PresetBadge;
   scan: (force?: boolean) => Promise<void>;
   refreshQuotes: () => Promise<void>;
   executeSignal: (id: string) => Promise<void>;
@@ -334,6 +386,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [proModal, setProModal] = useState<ProReason | null>(null);
   const [toast, setToastState] = useState<string | null>(null);
   const [pendingOrder, setPendingOrder] = useState<{ intent: OrderIntent; result?: OrderResult } | null>(null);
+  const [detailTicker, setDetailTicker] = useState<string | null>(null);
+  const quoteBusy = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mirrorRef = useRef<(signal: SignalItem, notional: number) => Promise<void>>(async () => undefined);
 
@@ -417,11 +471,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           vaccineMaxPct: clampPct(patch.vaccineMaxPct ?? p.tuning.vaccineMaxPct, 0.05, 0.4),
           discountPct: clampPct(patch.discountPct ?? p.tuning.discountPct, 0.05, 0.6),
           mmfRate: clampPct(patch.mmfRate ?? p.tuning.mmfRate, 0, 0.1),
+          takeProfitPct: clampPct(patch.takeProfitPct ?? p.tuning.takeProfitPct, 1, 10),
+          crashDrawdownPct: clampPct(patch.crashDrawdownPct ?? p.tuning.crashDrawdownPct, -0.8, -0.1),
+          stopLossPct: clampPct(patch.stopLossPct ?? p.tuning.stopLossPct, -0.5, -0.02),
         },
       })),
     [update],
   );
-  const setAutoExecute = useCallback((autoExecute: boolean) => update((p) => ({ ...p, autoExecute })), [update]);
+  /** 프리셋 하나를 고르면 6개 규칙 값이 한 번에 바뀌고 배지도 그 프리셋으로 돌아간다. */
+  const applyPreset = useCallback(
+    (id: PresetId) =>
+      update((p) => ({
+        ...p,
+        tuning: { ...p.tuning, ...rulesOf(presetById(id)) },
+      })),
+    [update],
+  );
+  const setExecutionMode = useCallback(
+    (executionMode: ExecutionMode) =>
+      update((p) => ({
+        ...p,
+        tuning: { ...p.tuning, executionMode },
+        // 실행 모드와 기존 자동 집행 토글은 같은 뜻을 가리킨다.
+        autoExecute: executionMode === 'PAPER_AUTO',
+      })),
+    [update],
+  );
+  const setAutoExecute = useCallback(
+    (autoExecute: boolean) =>
+      update((p) => ({
+        ...p,
+        autoExecute,
+        tuning: { ...p.tuning, executionMode: autoExecute ? 'PAPER_AUTO' : 'SIGNAL_ONLY' },
+      })),
+    [update],
+  );
 
   const refreshQuotes = useCallback(async () => {
     setMarketLoading(true);
@@ -436,6 +520,120 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setMarketProgress(null);
     }
   }, [setToast]);
+
+  /**
+   * 포그라운드 자동 시세 갱신.
+   * · full: 관심종목 + 유니버스 + 지수 전체
+   * · 아니면: 관심종목·지수만(60초 주기) — 나머지 종목은 직전 실시간 시세를 그대로 둔다.
+   * 검수용 고정 시세 모드(EXPO_PUBLIC_QA_OFFLINE=1)에서는 Yahoo 를 부르지 않는다.
+   */
+  const autoRefresh = useCallback(async (full = false) => {
+    if (QA_OFFLINE || quoteBusy.current) return;
+    quoteBusy.current = true;
+    try {
+      const m = await loadMarket(WATCHLIST, { force: true, light: !full });
+      setKrwRate(m.usdKrw);
+      setMarket((prev) =>
+        prev
+          ? {
+              ...prev,
+              quotes: { ...prev.quotes, ...m.quotes },
+              spx: m.spx,
+              vix: m.vix,
+              usdKrw: m.usdKrw,
+              offline: m.offline,
+              fetchedAt: m.fetchedAt,
+            }
+          : m,
+      );
+    } catch {
+      // 실패는 조용히 넘기고 다음 주기에 다시 시도한다(마지막 시세를 유지).
+    } finally {
+      quoteBusy.current = false;
+    }
+  }, []);
+
+  // 앱이 앞에 있을 때만: 시작·복귀 시 전체, 그 뒤 60초마다 관심종목·지수.
+  useEffect(() => {
+    if (!loaded || QA_OFFLINE) return;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void autoRefresh(true);
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void autoRefresh(false);
+    }, 60_000);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, [loaded, autoRefresh]);
+
+  const openDetail = useCallback((ticker: string) => setDetailTicker(ticker.toUpperCase()), []);
+  const closeDetail = useCallback(() => setDetailTicker(null), []);
+
+  /** 종목 시트의 빠른 모의 매수 — 현금에서 $1,000(또는 남은 현금)까지만.
+   *  금·MMF 는 방어 트랙에, 주식은 5x 롱 트랙에 담는다(모의 계좌 전용). */
+  const paperBuy = useCallback(
+    (ticker: string) => {
+      const cur = stateRef.current;
+      const price = market?.quotes[ticker]?.price ?? 0;
+      if (!price) {
+        setToast('detail.noQuote');
+        return;
+      }
+      const engine = engineFromBook(cur);
+      const want = Math.min(1_000, engine.cash);
+      if (want < engine.cfg.minOrderNotional) {
+        setToast('detail.needCash');
+        return;
+      }
+      const funded = engine.drawCashAndGold(want, pricesOf(market)) || 0;
+      if (funded < engine.cfg.minOrderNotional) {
+        setToast('detail.needCash');
+        return;
+      }
+      const seed = BY_TICKER[ticker];
+      const parking = seed?.assetClass === 'GOLD' || seed?.assetClass === 'CASH_MMF';
+      engine.positions.push({
+        id: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        track: parking ? 'DEFENSE_PARKING' : 'LONG_400X',
+        ticker,
+        assetClass: seed?.assetClass ?? 'EQUITY',
+        sector: seed?.sector ?? 'GENERAL',
+        shares: funded / price,
+        entryPrice: price,
+        stopLow: 0,
+        trancheStep: 1,
+      });
+      const trade: TradeRecord = {
+        id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        at: Date.now(),
+        side: 'BUY',
+        ticker,
+        track: parking ? 'DEFENSE_PARKING' : 'LONG_400X',
+        amount: funded,
+        price,
+        action: 'MANUAL_PAPER_BUY',
+      };
+      update((p) => ({
+        ...p,
+        book: {
+          ...p.book,
+          cash: engine.cash,
+          positions: engine.positions,
+          trades: [...p.book.trades, trade].slice(-200),
+          navHistory: appendNav(p.book.navHistory, engine.portfolioValue(pricesOf(market))),
+        },
+      }));
+      setToast(
+        translate(cur.lang, 'detail.bought', {
+          amount: fmtMoney(funded, cur.currency),
+          ticker,
+        }),
+      );
+    },
+    [market, setToast, update],
+  );
 
   const scan = useCallback(
     async (force = false) => {
@@ -1098,6 +1296,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [state.signals],
   );
 
+  const presetId = useMemo(() => matchPreset(rulesOf(state.tuning)), [state.tuning]);
+
   const positionRows = useMemo(
     () =>
       state.book.positions.map((position) => {
@@ -1133,7 +1333,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     replayOnboarding,
     setPro,
     setTuning,
+    applyPreset,
+    setExecutionMode,
     setAutoExecute,
+    detailTicker,
+    openDetail,
+    closeDetail,
+    paperBuy,
+    presetId,
     scan,
     refreshQuotes,
     executeSignal,

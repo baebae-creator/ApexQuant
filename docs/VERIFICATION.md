@@ -13,9 +13,9 @@ $ npx tsc --noEmit
 ## 2. Engine unit tests
 
 ```
-$ npm test            # tsx --test test/tripleEngine.test.ts
-# tests 40
-# pass 40
+$ npm test            # tsx --test test/*.test.ts
+# tests 52
+# pass 52
 # fail 0
 ```
 
@@ -80,6 +80,17 @@ Captured with Playwright (`scripts/shoot.py`) at DPR 2.
 ### 360 × 800
 - `shots/360x800_01_home.png` … `360x800_14_pro.png` — same flow, narrow viewport.
 
+### apk-2 (`scripts/shoot_apk2.py`, 412×915 and 360×800)
+- `apk2_*_01_home_top.png` — Home hero with `LIVE · HH:MM:SS`
+- `apk2_*_03_detail_nvda.png` — stock detail sheet (chart, metrics, eligibility, paper buy)
+- `apk2_*_04_detail_1y.png` — 1Y timeframe
+- `apk2_*_05_detail_metrics.png` — scrolled metrics / gates
+- `apk2_*_06_engine_rules_top.png` — Strategy & rules card at the top of Engine
+- `apk2_*_07_engine_rules_custom.png` — custom rules + BTC cycle card below
+- `apk2_*_08_engine_leaderboard.png` — leaderboard rows are tappable
+- `apk2_*_09_settings_rules.png` — same card in Settings
+- `apk2_412x915_10-11_*_ko.png` — Korean rules card on Settings and Engine
+
 ## 5. Layout checks
 
 - Android safe-area: `SafeAreaProvider` at root, `src/lib/insets.ts` falls back to
@@ -92,6 +103,27 @@ Captured with Playwright (`scripts/shoot.py`) at DPR 2.
   - Pro plan perk line (1 line by design)
 - No horizontal page overflow at either width.
 - All numbers use `numberOfLines={1}` and fixed columns; 100.0% and $111,421.29 fit at 360.
+
+## 5-B. apk-2 additions (2026-12-12 23:5x KST)
+
+- **Strategy & rules** (`src/engine/presets.ts`, `src/components/StrategyRules.tsx`): three presets
+  and custom rules — take profit 200/400/700%, crash-bounce −30/−50/−60%, stop-loss ON/OFF,
+  BTC 4-year gate ON/OFF, execution mode. Values are applied to `StrategyConfig`
+  (`long400xMaxAllocRatio`, `longDiscountThreshold`, `crashDrawdownThreshold`, `longTakeProfitPct`,
+  `stopLossEnabled`, `bounceStopLossPct`, `btcCycleGateEnabled`) so `step()` changes behaviour;
+  badge is derived (`matchPreset`) and flips to Custom on any deviation.
+- **Live quotes**: full Yahoo refresh on mount and on foreground return, light refresh
+  (watchlist + ^GSPC + ^VIX) every 60s while active; `LIVE · HH:MM:SS` / `OFFLINE DATA` in the
+  Home hero and Engine status row. `loadQuote` now keeps the last good live quote instead of
+  swapping in a synthetic one when Yahoo rate-limits.
+- **Stock detail sheet** (`src/components/StockDetail.tsx`): tapped from Home watchlist, Home
+  holdings, Engine signals and the LeadStockScorer leaderboard. SVG chart with 1M/3M/1Y and dashed
+  200MA / entry lines, metrics, eligibility gates, and execute-signal-or-$1,000-paper-buy action.
+- **Status bar**: a solid `#0B0E14` backdrop (`insets.top` tall, `pointerEvents="none"`,
+  `zIndex: 40`) sits above the shell so scrolled cards never show through the system clock.
+- Unit tests added in `test/rules.test.ts` (12): preset values/badge, discount entry by preset,
+  allocation cap, bounce threshold, take-profit per preset and +700% custom, stop-loss OFF for
+  bounce and vaccine, BTC gate OFF for entry and forced exit, and `step()` differences.
 
 ## 6. Deliberately not active
 

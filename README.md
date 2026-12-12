@@ -25,6 +25,16 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 - Empty-state actions: run a scan or load a sample paper book.
 
 ### 2. Engine & Signals
+- **Strategy & rules** (top of the tab, mirrored in Settings): three presets —
+  `Triple Engine Default` (5x Long 65% · Discount 20% · Bounce −50% · TP +400% · SL −15% · BTC 4Y ON),
+  `Aggressive Growth` (80% · 15% · −35% · +400% · −20%), `Defensive Cash / Gold`
+  (45% · 25% · −55% · +200% · −12%) — plus custom rules: take-profit +200/+400/+700%,
+  crash-bounce entry −30/−50/−60%, stop-loss protection ON (−15% / −18%) / OFF, BTC 4-year gate
+  ON / OFF, and execution mode (signal alert only / paper auto / BYO-API with confirmation).
+  Touching any custom rule flips the badge to **Custom**. The values are written straight into
+  `StrategyConfig`, so scans and the scenario lab change with them.
+- **Live quotes** — Yahoo Finance on app start, on returning to the foreground, and every 60s while
+  active; the Home and Engine headers show `LIVE · HH:MM:SS` or `OFFLINE DATA`.
 - **BTC 4-year cycle card** (2026–2029) and forced-exit rule.
 - Today's active signals from the engine, with one-tap paper execution, dismiss, and
   "execute all". Auto-execute toggle for scans.
@@ -46,7 +56,17 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 - Mirror engine signals to the broker (Pro), auto-sync new signals (Pro), and a confirmation
   sheet before any live order.
 
-### 4. Settings & Pro
+### 4. Stock detail sheet
+- Tap any row — Home watchlist, Home holdings, Engine signals, LeadStockScorer leaderboard — to open
+  a dark bottom sheet with ticker, name, sector, live price and daily change.
+- **Interactive SVG price chart** from the fetched daily closes with a 1M / 3M / 1Y switcher and
+  dashed 200MA and held-entry lines.
+- Engine metrics: 52-week high, drawdown from high, RSI 14, 200MA, fair value, LeadStockScorer
+  momentum/quality, and the live 5x-Long / crash-bounce eligibility gates (plus the BTC cycle gate
+  for BTC/IBIT).
+- Quick action: `Execute pending signal` when one exists for that ticker, otherwise a $1,000 paper buy.
+
+### 5. Settings & Pro
 - EN / KR language, USD / KRW display currency.
 - Strategy parameters: long max %, crash-bounce max %, vaccine max %, long entry discount,
   cash/MMF rate. Applied to the next scan only.
@@ -107,7 +127,7 @@ they exclude taxes, slippage and fees. Past performance does not predict future 
 
 ```bash
 npm install
-npm test                 # 40 unit tests: engine + broker + indicators + scaler (node:test + tsx)
+npm test                 # 52 unit tests: engine + presets/rules + broker + indicators + scaler (node:test + tsx)
 npx tsc --noEmit         # 0 errors
 npm run web              # web preview
 npx expo run:android     # local Android build (needs SDK)

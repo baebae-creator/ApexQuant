@@ -93,8 +93,11 @@ export interface Position {
 }
 
 export interface StrategyConfig {
-  /** 원본 PaperStrategyConfig 의 실행 모드 메타데이터. */
-  executionMode: 'PAPER' | 'LIVE';
+  /**
+   * 실행 정책 메타데이터(엔진 계산에는 쓰지 않는다).
+   * SIGNAL_ONLY: 알림만 · PAPER_AUTO: 스캔 즉시 모의 집행 · BYO_CONFIRM: 증권사 확인 후 전송.
+   */
+  executionMode: 'SIGNAL_ONLY' | 'PAPER_AUTO' | 'BYO_CONFIRM';
   defaultLocale: 'en' | 'ko';
   currency: 'USD' | 'KRW';
   totalCapital: number;
@@ -137,6 +140,10 @@ export interface StrategyConfig {
   longTakeProfitPct: number;
   goldMaxTapRatioForLong: number;
   crashDrawdownThreshold: number;
+  /** 급락·백신 트랙 손절선 사용 여부(사용자 규칙). */
+  stopLossEnabled: boolean;
+  /** BTC 4년 주기 게이트 사용 여부(사용자 규칙). */
+  btcCycleGateEnabled: boolean;
   minQualityForBounce: number;
   minCashRunwayYears: number;
   minBounceRsi: number;
@@ -151,7 +158,7 @@ export interface StrategyConfig {
 /** 원본 StrategyConfig 의 기본값. 자본만 계좌에 맞게 바꿔 쓴다. */
 export function defaultStrategyConfig(totalCapital = 100_000): StrategyConfig {
   return {
-    executionMode: 'PAPER',
+    executionMode: 'SIGNAL_ONLY',
     defaultLocale: 'en',
     currency: 'USD',
     totalCapital,
@@ -194,6 +201,8 @@ export function defaultStrategyConfig(totalCapital = 100_000): StrategyConfig {
     longTakeProfitPct: 4.0,
     goldMaxTapRatioForLong: 0.25,
     crashDrawdownThreshold: -0.5,
+    stopLossEnabled: true,
+    btcCycleGateEnabled: true,
     minQualityForBounce: 70.0,
     minCashRunwayYears: 1.5,
     minBounceRsi: 25.0,
@@ -984,7 +993,9 @@ export class GuruPickTripleEngine {
       }
       const pnl = (snap.price - pos.entryPrice) / pos.entryPrice;
 
-      const btcForce = this.btcPolicy.requiresForcedExit(year, pos.ticker, pos.assetClass);
+      const btcForce = this.cfg.btcCycleGateEnabled
+        ? this.btcPolicy.requiresForcedExit(year, pos.ticker, pos.assetClass)
+        : null;
       if (btcForce) {
         this.cash += pos.shares * snap.price;
         signals.push({
@@ -1022,7 +1033,10 @@ export class GuruPickTripleEngine {
             ticker: pos.ticker,
             action: 'TAKE_PROFIT_400X',
             reasonCode: 'TAKE_PROFIT_400X',
-            reasonParams: { pnlPct: round2(pnl * 100) },
+            reasonParams: {
+              pnlPct: round2(pnl * 100),
+              targetPct: round2(this.cfg.longTakeProfitPct * 100),
+            },
             pnlPct: round2(pnl * 100),
             shares: pos.shares,
             price: snap.price,
@@ -1032,8 +1046,8 @@ export class GuruPickTripleEngine {
         }
       } else if (pos.track === 'CRASH_BOUNCE') {
         const hitTp = pnl >= this.cfg.bounceTakeProfitPct || (snap.price >= snap.ma20 && pnl >= 0.15);
-        const brokeStopLow = pos.stopLow > 0 && snap.price < pos.stopLow;
-        const hitSl = pnl <= this.cfg.bounceStopLossPct || brokeStopLow;
+        const brokeStopLow = this.cfg.stopLossEnabled && pos.stopLow > 0 && snap.price < pos.stopLow;
+        const hitSl = this.cfg.stopLossEnabled && (pnl <= this.cfg.bounceStopLossPct || brokeStopLow);
 
         if (hitTp || hitSl) {
           this.cash += pos.shares * snap.price;
@@ -1052,7 +1066,7 @@ export class GuruPickTripleEngine {
         }
       } else if (pos.track === 'PANDEMIC_VACCINE') {
         const hit8x = pnl >= this.cfg.pandemicTakeProfitPct;
-        const hitSl = pnl <= this.cfg.pandemicStopLossPct;
+        const hitSl = this.cfg.stopLossEnabled && pnl <= this.cfg.pandemicStopLossPct;
         if (hit8x || hitSl) {
           this.cash += pos.shares * snap.price;
           signals.push({
@@ -1093,7 +1107,12 @@ export class GuruPickTripleEngine {
       return signals;
     }
 
-    if (!this.btcPolicy.allowsEntry(year, snap.ticker, snap.assetClass)) return signals;
+    if (
+      this.cfg.btcCycleGateEnabled &&
+      !this.btcPolicy.allowsEntry(year, snap.ticker, snap.assetClass)
+    ) {
+      return signals;
+    }
 
     const portVal = this.portfolioValue(prices);
 

@@ -82,7 +82,7 @@ function engineWith(records: RawMarketRecord[], cfg = config()) {
 // ---------------------------------------------------------------------------
 test('기본 설정: English-default USD paper ($100k · $500M · $5M)', () => {
   const cfg = defaultStrategyConfig();
-  assert.equal(cfg.executionMode, 'PAPER');
+  assert.equal(cfg.executionMode, 'SIGNAL_ONLY');
   assert.equal(cfg.defaultLocale, 'en');
   assert.equal(cfg.currency, 'USD');
   assert.equal(cfg.totalCapital, 100_000);

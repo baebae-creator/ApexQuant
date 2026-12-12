@@ -12,6 +12,7 @@ import { Icon, type IconName } from './src/components/Icon';
 import { Onboarding } from './src/components/Onboarding';
 import { ProModal } from './src/components/ProModal';
 import { OrderConfirmModal, Toast } from './src/components/Overlays';
+import { StockDetailModal } from './src/components/StockDetail';
 import { HomeScreen } from './src/screens/Home';
 import { EngineScreen } from './src/screens/Engine';
 import { BrokerScreen } from './src/screens/Broker';
@@ -100,8 +101,11 @@ function Shell() {
         </View>
         <ProModal />
         <OrderConfirmModal />
+        <StockDetailModal />
         <Toast />
       </View>
+      {/* 안드로이드 엣지투엣지 — 스크롤한 카드가 상태바 시계/아이콘 뒤로 비치지 않게 단색으로 가린다. */}
+      <View pointerEvents="none" style={[styles.statusBackdrop, { height: insets.top }]} />
     </View>
   );
 }
@@ -147,6 +151,14 @@ const styles = StyleSheet.create({
     backgroundColor: Platform.OS === 'web' ? C.bgDeep : C.bg,
     alignItems: 'center',
     overflow: 'hidden',
+  },
+  statusBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: C.bg,
+    zIndex: 40,
   },
   shell: { flex: 1, width: '100%', backgroundColor: C.bg },
   shellWide: { maxWidth: 560, borderLeftWidth: 1, borderRightWidth: 1, borderColor: C.border },

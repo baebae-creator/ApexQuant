@@ -12,6 +12,7 @@ import type { EngineEvent } from '../engine/tripleEngine';
 import { Btn, Card, Divider, InfoNote, Pill, SectionTitle, Toggle } from '../components/UI';
 import { Icon } from '../components/Icon';
 import { AnnualBars, SectorBars } from '../components/Charts';
+import { StrategyRules } from '../components/StrategyRules';
 
 type ScenarioKind = 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc';
 const SCENARIOS: ScenarioKind[] = ['pandemic', 'long', 'bounce', 'overheat', 'btc'];
@@ -33,6 +34,7 @@ export function EngineScreen() {
     nav,
     btcRow,
     btcRule,
+    openDetail,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -53,7 +55,11 @@ export function EngineScreen() {
   const eventTitle = (e: EngineEvent) => t(signalTitleKey(e.action), { n: e.step ?? 1 });
   const eventReason = (e: EngineEvent) =>
     e.reasonCode
-      ? t(`reason.${e.reasonCode}`, { ...(e.reasonParams ?? {}), year: new Date().getFullYear() })
+      ? t(`reason.${e.reasonCode}`, {
+          ...(e.reasonParams ?? {}),
+          year: new Date().getFullYear(),
+          targetPct: e.reasonParams?.targetPct ?? Math.round(state.tuning.takeProfitPct * 100),
+        })
       : e.action === 'BUY_LONG_400X'
         ? `${t('settings.discount')} ${fmtPct(Number(e.reasonParams?.discountPct ?? 0))}`
         : '';
@@ -91,15 +97,32 @@ export function EngineScreen() {
         <Text style={[T.meta, { fontSize: 10.5, flexShrink: 1 }]} numberOfLines={1}>
           {info ? t('engine.lastScan', { time: fmtTimeAgo(info.at, lang) }) : t('home.never')}
         </Text>
-        <Text style={[T.meta, { fontSize: 10.5, marginLeft: 'auto' }]} numberOfLines={1}>
-          {market?.offline ? t('engine.sourceCache') : t('engine.sourceYahoo')}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: 'auto' }}>
+          <View
+            style={[
+              styles.dot,
+              { backgroundColor: !market ? C.textFaint : market.offline ? C.amber : C.green },
+            ]}
+          />
+          <Text style={[T.meta, { fontSize: 10.5, color: market?.offline ? C.amberBright : C.textSub }]} numberOfLines={1}>
+            {!market
+              ? '—'
+              : market.offline
+                ? t('engine.offlineData')
+                : t('engine.liveAt', { time: hhmmss(market.fetchedAt) })}
+          </Text>
+        </View>
       </View>
       {scanError ? (
         <View style={{ marginTop: 10 }}>
           <InfoNote icon="alert" body={t(scanError)} tone="amber" />
         </View>
       ) : null}
+
+      {/* 전략 & 규칙 — 프리셋 3종 + 커스텀 규칙 */}
+      <View style={{ marginTop: 14 }}>
+        <StrategyRules />
+      </View>
 
       {/* BTC 4년 주기 */}
       <Card style={{ marginTop: 12 }} pad={15} tone={btcRule === 'HOLD' ? 'green' : 'red'}>
@@ -163,11 +186,19 @@ export function EngineScreen() {
               const color = TRACK_COLORS[sig.track] ?? C.slate;
               return (
                 <Card key={sig.id} pad={13} tone={buy ? 'green' : 'amber'}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  <Pressable
+                    onPress={() => openDetail(sig.ticker)}
+                    focusable={false}
+                    accessibilityLabel={`${sig.ticker} detail`}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}
+                  >
                     <View style={[styles.trackBar, { backgroundColor: color }]} />
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
-                        {t(signalTitleKey(sig.action), { n: sig.step ?? 1 })}
+                        {t(signalTitleKey(sig.action), {
+                          n: sig.step ?? 1,
+                          target: sig.reasonParams?.targetPct ?? Math.round(state.tuning.takeProfitPct * 100),
+                        })}
                       </Text>
                       <Text style={[T.meta, { fontSize: 10.5, marginTop: 3 }]} numberOfLines={1}>
                         {sig.ticker} · {t(TRACK_LABEL_KEY[sig.track] ?? sig.track)}
@@ -176,7 +207,8 @@ export function EngineScreen() {
                       </Text>
                     </View>
                     <Text style={[T.meta, { fontSize: 10, color: C.textFaint }]}>{fmtTimeAgo(sig.at, lang)}</Text>
-                  </View>
+                    <Icon name="chevronRight" size={13} color={C.textFaint} />
+                  </Pressable>
                   {eventReason({ action: sig.action, reasonCode: sig.reasonCode, reasonParams: sig.reasonParams } as EngineEvent) ? (
                     <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 8 }]} numberOfLines={3}>
                       {eventReason({ action: sig.action, reasonCode: sig.reasonCode, reasonParams: sig.reasonParams } as EngineEvent)}
@@ -277,7 +309,12 @@ export function EngineScreen() {
             info.candidates.slice(0, 8).map((c, i) => (
               <View key={c.ticker}>
                 {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
-                <View style={styles.rankRow}>
+                <Pressable
+                  onPress={() => openDetail(c.ticker)}
+                  focusable={false}
+                  accessibilityLabel={`${c.ticker} detail`}
+                  style={styles.rankRow}
+                >
                   <Text style={[T.numSm, { width: 22, fontSize: 12, color: i === 0 ? C.greenBright : C.textFaint }]}>{i + 1}</Text>
                   <View style={{ width: 68, flexShrink: 0 }}>
                     <Text style={[T.h3, { fontSize: 13.5 }]} numberOfLines={1}>
@@ -301,7 +338,8 @@ export function EngineScreen() {
                     <Text style={[T.numSm, { fontSize: 12, color: C.textSub }]}>{c.qualityScore.toFixed(0)}</Text>
                   </View>
                   {c.sectorBonus > 0 ? <Pill label={t('engine.bonus', { n: c.sectorBonus })} tone="green" size="xs" /> : null}
-                </View>
+                  <Icon name="chevronRight" size={13} color={C.textFaint} />
+                </Pressable>
               </View>
             ))
           ) : (
@@ -428,6 +466,11 @@ export function EngineScreen() {
   );
 }
 
+function hhmmss(ts: number): string {
+  const d = new Date(ts);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg },
   header: {
@@ -450,6 +493,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   trackBar: { width: 3, height: 30, borderRadius: 2 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
   dismissBtn: {
     width: 36,
     height: 36,

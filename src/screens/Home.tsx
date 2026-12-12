@@ -37,6 +37,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
     pendingSignals,
     scan,
     scanning,
+    openDetail,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -95,8 +96,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
           <Text style={[T.micro, { color: C.textSub }]}>{t('home.totalValue').toUpperCase()}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
             <View style={[styles.dot, { backgroundColor: !market ? C.textFaint : market.offline ? C.amber : C.green }]} />
-            <Text style={[T.micro, { color: !market ? C.textFaint : market.offline ? C.amberBright : C.textSub, fontSize: 9.5 }]}>
-              {!market ? '—' : market.offline ? t('common.offline') : t('common.live')}
+            <Text style={[T.micro, { color: !market ? C.textFaint : market.offline ? C.amberBright : C.textSub, fontSize: 9.5 }]} numberOfLines={1}>
+              {!market
+                ? '—'
+                : market.offline
+                  ? t('common.offline')
+                  : t('engine.liveAt', { time: hhmmss(market.fetchedAt) })}
             </Text>
           </View>
         </View>
@@ -262,7 +267,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             return (
               <View key={sym}>
                 {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
-                <Pressable onPress={() => go('engine')} focusable={false} style={styles.watchRow}>
+                <Pressable
+                  onPress={() => openDetail(sym)}
+                  focusable={false}
+                  accessibilityLabel={`${sym} detail`}
+                  style={styles.watchRow}
+                >
                   <View style={{ width: 74, flexShrink: 0 }}>
                     <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
                       {sym}
@@ -322,7 +332,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
               return (
                 <View key={p.id}>
                   {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
-                  <View style={styles.posRow}>
+                  <Pressable
+                    onPress={() => openDetail(p.ticker)}
+                    focusable={false}
+                    accessibilityLabel={`${p.ticker} detail`}
+                    style={styles.posRow}
+                  >
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
@@ -348,7 +363,8 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
                         {fmtPct(row.pnlPct)}
                       </Text>
                     </View>
-                  </View>
+                    <Icon name="chevronRight" size={13} color={C.textFaint} />
+                  </Pressable>
                 </View>
               );
             })}
@@ -365,6 +381,11 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
       </Text>
     </ScrollView>
   );
+}
+
+function hhmmss(ts: number): string {
+  const d = new Date(ts);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
 const styles = StyleSheet.create({

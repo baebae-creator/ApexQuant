@@ -7,6 +7,7 @@ import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtPct } from '../lib/format';
 import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented, Stepper } from '../components/UI';
 import { Icon } from '../components/Icon';
+import { StrategyRules } from '../components/StrategyRules';
 
 const VERSION = '0.1.0';
 
@@ -94,6 +95,11 @@ export function SettingsScreen() {
             </Text>
           ) : null}
         </Card>
+      </View>
+
+      {/* 전략 & 규칙 — 엔진 탭과 같은 값(자동 동기화) */}
+      <View style={{ marginTop: 18 }}>
+        <StrategyRules />
       </View>
 
       {/* 전략 파라미터 */}
