@@ -63,6 +63,12 @@ jobs:
             echo "merged manifest not found — will be checked after bundle"
           fi
 
+      - name: Add Google Play Billing library (Play requires Billing AIDL 8.0.0+ when BILLING is declared)
+        working-directory: android
+        run: |
+          printf '\ndependencies {\n    implementation "com.android.billingclient:billing:9.2.1"\n}\n' >> app/build.gradle
+          tail -6 app/build.gradle
+
       - name: Drop debug signing from release (unsigned bundle)
         working-directory: android
         run: |
