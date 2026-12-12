@@ -8,6 +8,12 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
 
 ## 1. 무엇이 도는가
 
+> **먼저 워크플로를 저장소에 넣어야 합니다.** 이 저장소에 연결된 GitHub 앱에는 `workflows` 권한이
+> 없어 워크플로 파일을 자동으로 푸시할 수 없습니다. `docs/auto-trade.workflow.yml` 을 열어
+> 전체 복사 → GitHub 웹에서 **Add file → Create new file** → 이름 `.github/workflows/auto-trade.yml`
+> → 붙여넣고 **Commit**. (예전에 build-apk 워크플로를 웹 에디터로 넣었던 것과 같은 방법입니다.)
+> 그다음 Actions 탭에 **auto-trade** 가 나타납니다.
+
 | 항목 | 내용 |
 |---|---|
 | 실행 파일 | `scripts/auto_trade.ts` (`npx tsx`) |
