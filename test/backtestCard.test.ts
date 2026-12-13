@@ -33,6 +33,35 @@ test('백테스트 요약: 1970~2026 · 2015~2026 실제 수치', () => {
   assert.ok(recent.mddPct > -33.72, `11년 MDD ${recent.mddPct}% 가 S&P500 보다 얕아야 한다`);
 });
 
+test('백테스트 세부 지표: 샤프·승률·손익비는 일간 NAV와 체결 기록 실측값', () => {
+  const full = BACKTESTS.find((b) => b.key === 'full')!;
+  const recent = BACKTESTS.find((b) => b.key === 'recent')!;
+
+  // 2015~2026 버핏 매도 실행(buffett_metrics.json, 2026-12-13 재계산)
+  assert.equal(recent.metrics.sharpe, 1.35);
+  assert.equal(recent.metrics.winRatePct, 81.1);
+  assert.equal(recent.metrics.payoffRatio, 2.17);
+  assert.equal(recent.metrics.closedTrades, 90);
+
+  assert.equal(full.metrics.sharpe, 0.91);
+  assert.equal(full.metrics.winRatePct, 83.7);
+  assert.equal(full.metrics.payoffRatio, 3.17);
+  assert.equal(full.metrics.closedTrades, 337);
+
+  for (const run of [full, recent]) {
+    assert.ok(run.metrics.sharpe > 0.3 && run.metrics.sharpe < 3, `샤프 ${run.metrics.sharpe} 범위 확인`);
+    assert.ok(run.metrics.winRatePct > 0 && run.metrics.winRatePct <= 100);
+    assert.ok(run.metrics.payoffRatio > 1);
+    assert.ok(run.metrics.closedTrades > 0);
+  }
+
+  // 카드에 새 지표 문구가 KO/EN 모두 있어야 한다.
+  const i18n = readFileSync('src/i18n.tsx', 'utf8');
+  for (const key of ['engine.sharpe', 'engine.winRate', 'engine.payoff', 'engine.metricsBasis']) {
+    assert.equal(i18n.split(`'${key}'`).length - 1, 2, `${key} 가 KO/EN 두 번 있어야 한다`);
+  }
+});
+
 test('연도별 막대: 2015~2026 12개, 복리로 41.86% 가 된다', () => {
   assert.deepEqual(
     ANNUAL_RETURNS.map((a) => a.year),

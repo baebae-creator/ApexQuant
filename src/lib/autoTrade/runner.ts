@@ -1,6 +1,11 @@
 /**
  * 무인 자동매매 러너 — GitHub Actions 크론이 부르는 순수 로직.
  *
+ * ■ 기본(출시) 러너 — `scripts/auto_trade.ts` 의 STRATEGY 기본값 TRIPLE 이 이 파일을 쓴다.
+ *   엔진은 src/engine/tripleEngine.ts(앱과 같은 코드) 하나뿐이다.
+ *   `STRATEGY=ALLIN` 배치(실험·레거시)는 이 파일이 아니라 allInRunner.ts 로 간다.
+ *   이 러너와 allInRunner 는 세션 판정·상태 파일·주문 로그 타입만 공유한다.
+ *
  * · 시장 세션(미국 동부시간·휴장일·조기폐장)을 판정하고, 같은 슬롯은 하루 한 번만 돈다.
  * · TripleEngine 을 저장된 종이계좌 상태로 복원해 스캔하고, 시그널을 주문 의도로 바꾼다.
  * · DRY_RUN 은 주문을 보내지 않고 의도만 감사 로그에 남긴다. LIVE 만 어댑터로 전송한다.
@@ -10,6 +15,9 @@
 import {
   GuruPickTripleEngine,
   defaultStrategyConfig,
+  DRIFT_THRESHOLD,
+  isDriftOrder,
+  MIN_ORDER_USD,
   type AssetClass,
   type BtcCycleAction,
   type EngineEvent,
@@ -186,30 +194,72 @@ export interface PlanOptions {
   minOrderNotional: number;
   /** 0 이면 상한 없음. */
   maxOrderUsd: number;
+  /** 포트폴리오 평가액(USD). 0·미지정이면 비중(drift) 검사를 건너뛴다. */
+  navUsd?: number;
 }
 
-/** 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적). */
-export function planOrders(events: EngineEvent[], prices: Record<string, number>, opts: PlanOptions): PlannedOrder[] {
+/** 주문 계획(기존 호출부용) — 배열만 돌려준다. 가드는 planOrdersDetailed 참고. */
+export function planOrders(
+  events: EngineEvent[],
+  prices: Record<string, number>,
+  opts: PlanOptions,
+): PlannedOrder[] {
+  return planOrdersDetailed(events, prices, opts).orders;
+}
+
+export interface SkippedOrder {
+  ticker: string;
+  side: 'BUY' | 'SELL';
+  action: string;
+  notional: number;
+  reason: 'MIN_ORDER_USD' | 'DRIFT' | 'NO_PRICE';
+}
+
+/** 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적).
+ *
+ * 미세 변동 가드(2026-12-13) — `MIN_ORDER_USD`($50) 미만은 양쪽 모두 건너뛰고,
+ * 매수는 `DRIFT_THRESHOLD`(2%) 미만이면 건너뛴다(수수료 누수 방지). 청산은 금액 하한만 본다.
+ * 왜 빠졌는지 로그·Actions 요약에 남길 수 있도록 건너뛴 주문을 함께 돌려준다.
+ */
+
+export function planOrdersDetailed(
+  events: EngineEvent[],
+  prices: Record<string, number>,
+  opts: PlanOptions,
+): { orders: PlannedOrder[]; skipped: SkippedOrder[] } {
   const actionable = events.filter(isActionable);
   const ranked = [...actionable].sort((a, b) => {
     const rank = (e: EngineEvent) => (isBuyEvent(e) ? 1 : 0);
     return rank(a) - rank(b);
   });
   const planned: PlannedOrder[] = [];
+  const skipped: SkippedOrder[] = [];
   let cashLeft = Math.max(0, opts.cashUsd);
+  const floor = Math.max(opts.minOrderNotional, MIN_ORDER_USD);
 
   for (const e of ranked) {
     const price = Number(e.price ?? prices[e.ticker] ?? 0);
-    if (!(price > 0)) continue;
-    const buying = isBuyEvent(e);
+    const side: 'BUY' | 'SELL' = isBuyEvent(e) ? 'BUY' : 'SELL';
+    if (!(price > 0)) {
+      skipped.push({ ticker: e.ticker, side, action: e.action, notional: 0, reason: 'NO_PRICE' });
+      continue;
+    }
+    const buying = side === 'BUY';
     let notional = buying ? Number(e.amount ?? 0) : Number(e.shares ?? 0) * price;
     if (buying && opts.maxOrderUsd > 0) notional = Math.min(notional, opts.maxOrderUsd);
     if (buying) notional = Math.min(notional, cashLeft);
-    if (!(notional >= opts.minOrderNotional)) continue;
+    if (!(notional >= floor)) {
+      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'MIN_ORDER_USD' });
+      continue;
+    }
+    if (buying && isDriftOrder(notional, opts.navUsd ?? 0)) {
+      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'DRIFT' });
+      continue;
+    }
     if (buying) cashLeft -= notional;
     planned.push({
       ticker: e.ticker,
-      side: buying ? 'BUY' : 'SELL',
+      side,
       action: e.action,
       track: String(e.track),
       notional: Math.round(notional * 100) / 100,
@@ -217,7 +267,7 @@ export function planOrders(events: EngineEvent[], prices: Record<string, number>
       qty: e.shares ? Number(e.shares) : undefined,
     });
   }
-  return planned;
+  return { orders: planned, skipped };
 }
 
 // ---------------------------------------------------------------------------
@@ -341,6 +391,8 @@ export interface RunReport {
   positions: PositionRow[];
   events: number;
   intents: OrderOutcome[];
+  /** 미세 변동·최소 금액 때문에 내보내지 않은 주문(2026-12-13 가드). */
+  skippedOrders: SkippedOrder[];
   warnings: string[];
 }
 
@@ -375,6 +427,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     positions: [],
     events: 0,
     intents: [],
+    skippedOrders: [],
     warnings: [],
   };
 
@@ -434,12 +487,25 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   });
 
   const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
-  const planned = planOrders(step.events, prices, {
+  const navForPlan = engine.portfolioValue(prices);
+  const plan = planOrdersDetailed(step.events, prices, {
     // DRY_RUN 은 엔진이 이미 현금·트랙 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
     cashUsd: input.tradeMode === 'LIVE' ? liveCash : Number.MAX_SAFE_INTEGER,
     minOrderNotional: input.caps.minOrderNotional,
     maxOrderUsd: input.tradeMode === 'LIVE' ? input.caps.maxOrderUsd : 0,
+    navUsd: navForPlan,
   });
+  const planned = plan.orders;
+  base.skippedOrders = plan.skipped;
+  for (const s of plan.skipped) {
+    log(
+      s.reason === 'DRIFT'
+        ? `[skip] ${s.side} ${s.ticker} $${s.notional} — 비중 ${(DRIFT_THRESHOLD * 100).toFixed(0)}% 미만(미세 변동)`
+        : s.reason === 'MIN_ORDER_USD'
+          ? `[skip] ${s.side} ${s.ticker} $${s.notional} — 최소 주문 $${MIN_ORDER_USD} 미만`
+          : `[skip] ${s.side} ${s.ticker} — ${s.reason}`,
+    );
+  }
 
   const submit = input.submit ?? (input.adapter ? (i: OrderIntent) => input.adapter!.submitOrder(i) : null);
   const outcomes: OrderOutcome[] = [];
@@ -628,6 +694,13 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
     }
     lines.push('');
     for (const o of report.intents) lines.push(`- \`${o.ticker}\` ${o.message}`);
+  }
+  if (report.skippedOrders.length) {
+    lines.push('');
+    lines.push('## 건너뛴 주문 (미세 변동 · 최소 금액)');
+    for (const s of report.skippedOrders) {
+      lines.push(`- ${s.side} \`${s.ticker}\` $${s.notional.toLocaleString('en-US')} — ${s.reason}`);
+    }
   }
   if (report.warnings.length) {
     lines.push('');

@@ -7,6 +7,7 @@
  * · 5분 메모리 캐시 + 동시 3개 제한으로 탭을 오가도 호출이 늘지 않는다.
  */
 import { BY_TICKER, UNIVERSE, WATCHLIST } from '../data/universe';
+import { DEFAULT_USD_KRW } from './fx';
 
 export interface Quote {
   symbol: string;
@@ -326,8 +327,8 @@ export async function loadMarket(
   const spx = quotes['^GSPC'] ?? FALLBACK_SPX();
   const vix = quotes['^VIX'] ?? FALLBACK_VIX();
 
-  // 환율 — Yahoo 의 KRW=X. 없으면 1,385.
-  let usdKrw = 1385;
+  // 환율 — Yahoo 의 KRW=X. 없으면 공용 기본값(DEFAULT_USD_KRW).
+  let usdKrw = DEFAULT_USD_KRW;
   try {
     const krw = await loadQuote('KRW=X', opts);
     if (krw.source === 'yahoo' && krw.price > 500) usdKrw = krw.price;

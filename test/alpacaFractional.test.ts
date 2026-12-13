@@ -22,6 +22,9 @@ function fakeAlpaca(cfg: {
   price?: number;
   position?: { qty: number; avg: number; mv: number } | null;
   rejectNotional?: boolean;
+  /** notional 주문 거부 문구를 바꿔 본다(소수점 거절이 아닌 오류까지 재시도하지 않는지 확인). */
+  rejectMessage?: string;
+  rejectStatus?: number;
 } = {}) {
   const calls: Call[] = [];
   let orders = 0;
@@ -60,6 +63,10 @@ function fakeAlpaca(cfg: {
     }
     if (u.pathname === '/v2/orders' && init.method === 'POST') {
       orders += 1;
+      // 소수점·notional 거절은 notional 주문에만 난다 — qty 재시도는 통과해야 한다.
+      if (cfg.rejectMessage && body?.notional) {
+        return json({ message: cfg.rejectMessage }, cfg.rejectStatus ?? 422);
+      }
       if (cfg.rejectNotional && body?.notional) {
         return json({ message: 'notional orders are not supported for this asset' }, 422);
       }
@@ -148,6 +155,26 @@ test('Alpaca: 자산 조회 404 + notional 거절이면 qty 로 한 번 재시�
   assert.equal(r.ok, true);
   assert.equal(orderCalls().length, 2);
   assert.equal(orderCalls()[0].body?.notional, '300.00');
+  assert.equal(orderCalls()[1].body?.qty, '3');
+});
+
+test('Alpaca: 소수점 거절이 아닌 오류는 정수 주로 재시도하지 않는다', async () => {
+  // 'qty' 가 들어간 다른 거절(수량 부족 등)까지 재시도하면 같은 주문이 두 번 나갈 수 있다.
+  const { fetchImpl, orderCalls } = fakeAlpaca({ assetStatus: 404, price: 100, rejectMessage: 'insufficient qty available for order' });
+  const a = new AlpacaByoAdapter('paper', 'k', 's', fetchImpl);
+  const r = await a.submitOrder({ ...intent, notionalAmount: 300 });
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 'REJECTED');
+  assert.equal(orderCalls().length, 1);
+  assert.equal(orderCalls()[0].body?.notional, '300.00');
+});
+
+test('Alpaca: 소수점 거절 문구(fractional)면 정수 주로 재시도한다', async () => {
+  const { fetchImpl, orderCalls } = fakeAlpaca({ assetStatus: 404, price: 100, rejectMessage: 'fractional orders are not supported for this asset' });
+  const a = new AlpacaByoAdapter('paper', 'k', 's', fetchImpl);
+  const r = await a.submitOrder({ ...intent, notionalAmount: 300 });
+  assert.equal(r.ok, true);
+  assert.equal(orderCalls().length, 2);
   assert.equal(orderCalls()[1].body?.qty, '3');
 });
 

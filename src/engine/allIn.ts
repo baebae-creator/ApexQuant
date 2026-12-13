@@ -1,6 +1,17 @@
 /**
  * 올빵(현금 0) 전략 — 규칙 판단만 하는 순수 모듈. 백테스트와 자동매매가 같은 코드를 쓴다.
  *
+ * ■ 경계 (2026-12-13 정리)
+ *   · 이 파일은 **실험·배치 전용 엔진**이다. 앱도, 기본 무인 자동매매도 쓰지 않는다.
+ *   · 쓰는 곳은 둘뿐 — `STRATEGY=ALLIN` 으로 돌리는 CLI 배치(scripts/auto_trade.ts →
+ *     src/lib/autoTrade/allInRunner.ts), 그리고 `run.ts allin` 백테스트/`backtest.yml` 의
+ *     'Run all-in strategy backtest'·'All-in auto-trade DRY_RUN check' 단계.
+ *   · 출시되는 전략(apk-15/apk-16: Triple Engine + BTC + Buffett Exits)은 `src/engine/tripleEngine.ts`
+ *     이고, 앱은 src/store.tsx, 기본 자동매매는 src/lib/autoTrade/runner.ts 가 그 엔진을 돌린다.
+ *   · 즉 두 엔진은 입력(일봉·재무)과 브로커 어댑터만 공유하고 규칙은 완전히 별개다.
+ *     올빵 규칙을 바꿔도 앱 화면·출시 전략·백테스트 카드 수치는 바뀌지 않는다.
+ *   · 이 파일을 지우거나 바꾸기 전에 backtest.yml 의 위 두 단계가 아직 필요하지 확인하라.
+ *
  * 사용자 규칙(2026-12-13 확정)
  *  · 현금 0: 쉬는 돈은 전부 SPY. 사야 할 때 SPY 를 팔아 산다.
  *  · 주식 매집: 과잉하락 지수 통과 + 1년 고점 대비 -50/-60/-70% 에서 3번 매집,

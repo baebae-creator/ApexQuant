@@ -21,6 +21,8 @@ import {
   BitcoinCyclePolicy,
   GuruPickTripleEngine,
   defaultStrategyConfig,
+  isDriftOrder,
+  MIN_ORDER_USD,
   type BtcCycleAction,
   type EngineEvent,
   type Position,
@@ -41,6 +43,8 @@ import {
 import { EMPTY_KEYS, clearKeys, loadKeys, saveKey, type BrokerKeys } from './lib/keys';
 import { loadMarket, type MarketData } from './lib/quotes';
 import { fmtMoney, setKrwRate } from './lib/format';
+import { DEFAULT_USD_KRW } from './lib/fx';
+import { dispatchPatch, orderDispatchNeedsPro, type OrderDispatchMode } from './lib/dispatch';
 import {
   DEFAULT_RULES,
   applyRulesToConfig,
@@ -371,7 +375,7 @@ interface StoreValue {
   setMirror: (v: boolean) => void;
   setAutoSync: (v: boolean) => void;
   /** 주문 실행 방식 — 끔 / 확인 후 전송 / 자동 전송. */
-  setOrderDispatch: (mode: 'off' | 'confirm' | 'auto') => void;
+  setOrderDispatch: (mode: OrderDispatchMode) => void;
   confirmPendingOrder: () => Promise<void>;
   cancelPendingOrder: () => void;
   runScenario: (kind: 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc') => ScenarioResult;
@@ -396,6 +400,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<Persisted>(state);
   const [loaded, setLoaded] = useState(false);
   const [market, setMarket] = useState<MarketData | null>(null);
+  /** 비동기 작업(scan·paperBuy·executeSignal)이 60초 자동 갱신 뒤에도 같은 시세를 보도록 최신값을 들고 있다. */
+  const marketRef = useRef<MarketData | null>(null);
   const [marketLoading, setMarketLoading] = useState(false);
   const [marketProgress, setMarketProgress] = useState<{ done: number; total: number } | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -414,6 +420,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const next = fn(stateRef.current);
     stateRef.current = next;
     setState(next);
+  }, []);
+
+  /** 시세를 바꾸는 유일한 통로 — state 와 ref 를 같은 순간에 맞춘다. */
+  const applyMarket = useCallback((m: MarketData) => {
+    marketRef.current = m;
+    setMarket(m);
   }, []);
 
   const setToast = useCallback((msg: string | null) => {
@@ -463,12 +475,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setMarketLoading(true);
     loadMarket(WATCHLIST, { onProgress: (done, total) => setMarketProgress({ done, total }) })
       .then((m) => {
-        setMarket(m);
+        applyMarket(m);
         setKrwRate(m.usdKrw);
       })
       .catch(() => undefined)
       .finally(() => setMarketLoading(false));
-  }, [loaded, market]);
+  }, [applyMarket, loaded, market]);
 
   const openPro = useCallback((reason: ProReason = 'general') => setProModal(reason), []);
   const closePro = useCallback(() => setProModal(null), []);
@@ -530,7 +542,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setMarketLoading(true);
     try {
       const m = await loadMarket(WATCHLIST, { force: true, onProgress: (done, total) => setMarketProgress({ done, total }) });
-      setMarket(m);
+      applyMarket(m);
       setKrwRate(m.usdKrw);
     } catch {
       setToast('error.network');
@@ -538,7 +550,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setMarketLoading(false);
       setMarketProgress(null);
     }
-  }, [setToast]);
+  }, [applyMarket, setToast]);
 
   /**
    * 포그라운드 자동 시세 갱신.
@@ -552,7 +564,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     try {
       const m = await loadMarket(WATCHLIST, { force: true, light: !full });
       setKrwRate(m.usdKrw);
-      setMarket((prev) =>
+      const prev = marketRef.current;
+      applyMarket(
         prev
           ? {
               ...prev,
@@ -570,7 +583,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } finally {
       quoteBusy.current = false;
     }
-  }, []);
+  }, [applyMarket]);
 
   // 앱이 앞에 있을 때만: 시작·복귀 시 전체, 그 뒤 60초마다 관심종목·지수.
   useEffect(() => {
@@ -595,7 +608,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const paperBuy = useCallback(
     (ticker: string) => {
       const cur = stateRef.current;
-      const price = market?.quotes[ticker]?.price ?? 0;
+      // 렌더 시점의 market 이 아니라 지금 이 순간의 시세(자동 갱신 반영)로 계산한다.
+      const mkt = marketRef.current;
+      const prices = pricesOf(mkt);
+      const price = mkt?.quotes[ticker]?.price ?? 0;
       if (!price) {
         setToast('detail.noQuote');
         return;
@@ -606,7 +622,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setToast('detail.needCash');
         return;
       }
-      const funded = engine.drawCashAndGold(want, pricesOf(market)) || 0;
+      const funded = engine.drawCashAndGold(want, prices) || 0;
       if (funded < engine.cfg.minOrderNotional) {
         setToast('detail.needCash');
         return;
@@ -641,7 +657,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           cash: engine.cash,
           positions: engine.positions,
           trades: [...p.book.trades, trade].slice(-200),
-          navHistory: appendNav(p.book.navHistory, engine.portfolioValue(pricesOf(market))),
+          navHistory: appendNav(p.book.navHistory, engine.portfolioValue(prices)),
         },
       }));
       setToast(
@@ -651,7 +667,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }),
       );
     },
-    [market, setToast, update],
+    [setToast, update],
   );
 
   const scan = useCallback(
@@ -660,11 +676,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setScanning(true);
       setScanError(null);
       try {
+        // await 를 건넌 뒤에도 자동 갱신이 바꾼 최신 시세를 보도록 ref 에서 읽는다.
+        const current = marketRef.current;
         const m =
-          force || !market
+          force || !current
             ? await loadMarket(WATCHLIST, { force, onProgress: (done, total) => setMarketProgress({ done, total }) })
-            : market;
-        setMarket(m);
+            : current;
+        applyMarket(m);
         setKrwRate(m.usdKrw);
 
         const prev = stateRef.current;
@@ -812,7 +830,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setMarketProgress(null);
       }
     },
-    [market, scanning, setToast, update],
+    [applyMarket, scanning, setToast, update],
   );
 
   const dismissSignal = useCallback(
@@ -853,6 +871,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setProModal('broker');
         return;
       }
+      // 미세 변동 가드 — $50 미만이거나 계좌의 2% 미만인 매수는 수수료가 더 커서 보내지 않는다.
+      const navUsd = engineFromBook(cur).portfolioValue(pricesOf(marketRef.current));
+      const tooSmall = !(notional >= MIN_ORDER_USD) || (isBuyEvent(signal) && isDriftOrder(notional, navUsd));
+      if (tooSmall) {
+        setToast('broker.microSkipped');
+        return;
+      }
       const adapter = adapterFor(signal.ticker);
       if (!adapter) return;
       const intent: OrderIntent = {
@@ -881,7 +906,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const cur = stateRef.current;
       const signal = cur.signals.find((s) => s.id === id && s.status === 'pending');
       if (!signal) return;
-      const price = signal.price ?? market?.quotes[signal.ticker]?.price ?? 0;
+      const mkt = marketRef.current;
+      const prices = pricesOf(mkt);
+      const price = signal.price ?? mkt?.quotes[signal.ticker]?.price ?? 0;
       const engine = engineFromBook(cur);
       const applied = engine.applySignal(
         {
@@ -897,7 +924,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           reasonParams: signal.reasonParams,
         },
         price,
-        pricesOf(market),
+        prices,
       );
       if (!applied.applied || applied.amount <= 0) {
         setToast('signal.notApplied');
@@ -924,14 +951,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           cash: engine.cash,
           positions: engine.positions,
           trades: trade ? [...p.book.trades, trade].slice(-200) : p.book.trades,
-          navHistory: appendNav(p.book.navHistory, engine.portfolioValue(pricesOf(market))),
+          navHistory: appendNav(p.book.navHistory, engine.portfolioValue(prices)),
         },
         signals: p.signals.map((s) => (s.id === id ? { ...s, status: 'executed' } : s)),
       }));
 
       if (trade) await mirrorToBroker(signal, applied.amount);
     },
-    [market, mirrorToBroker, setToast, update],
+    [mirrorToBroker, setToast, update],
   );
 
   const executeAll = useCallback(async () => {
@@ -1139,13 +1166,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [update],
   );
 
-  /** 끔 = mirror OFF, 확인 후 전송 = mirror ON·autoSync OFF, 자동 전송 = 둘 다 ON. Pro 게이트 없이 바로 바꾼다. */
+  /**
+   * 끔 = mirror OFF, 확인 후 전송 = mirror ON·autoSync OFF, 자동 전송 = 둘 다 ON.
+   * setMirror·setAutoSync 와 같은 게이트를 쓴다 — Pro 가 아니면 Pro 모달을 열고 값은 그대로 두며,
+   * 끄기(off)는 언제나 바로 된다.
+   */
   const setOrderDispatch = useCallback(
-    (mode: 'off' | 'confirm' | 'auto') => {
-      update((p) => ({
-        ...p,
-        broker: { ...p.broker, mirror: mode !== 'off', autoSync: mode === 'auto' },
-      }));
+    (mode: OrderDispatchMode) => {
+      if (orderDispatchNeedsPro(mode) && !stateRef.current.pro) {
+        setProModal('broker');
+        return;
+      }
+      const patch = dispatchPatch(mode);
+      update((p) => ({ ...p, broker: { ...p.broker, ...patch } }));
     },
     [update],
   );
@@ -1376,7 +1409,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     toast,
     pendingOrder,
     enginePaused: false,
-    usdKrw: market?.usdKrw ?? 1385,
+    usdKrw: market?.usdKrw ?? DEFAULT_USD_KRW,
     openPro,
     closePro,
     setToast,

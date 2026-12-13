@@ -180,6 +180,11 @@ test/alpacaFractional.test.ts      Alpaca 소수점 폴백 테스트
 
 ## 올빵 전략으로 돌리기 (STRATEGY=ALLIN)
 
+> **실험·레거시 경로입니다.** 앱과 기본 무인 자동매매(Secret `STRATEGY` 미지정 = `TRIPLE`)는
+> `src/engine/tripleEngine.ts` + `src/lib/autoTrade/runner.ts` 로 돌아가고, 이 절의 올빵 규칙은
+> 그 전략과 별개입니다. `STRATEGY=ALLIN` 을 넣었을 때만 `src/engine/allIn.ts` +
+> `src/lib/autoTrade/allInRunner.ts` 가 쓰입니다(출시 전략·백테스트 카드 수치는 바뀌지 않음).
+
 규칙(판단 코드는 `src/engine/allIn.ts`, 백테스트와 같은 코드):
 
 - 현금 0 — 쉬는 돈은 전부 SPY

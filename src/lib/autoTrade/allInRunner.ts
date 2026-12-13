@@ -1,6 +1,11 @@
 /**
  * 올빵 전략 무인 러너 — GitHub Actions 크론이 부르는 순수 로직(파일·네트워크 없음).
  *
+ * ■ 경계 — `STRATEGY=ALLIN` 으로 돌릴 때만 쓰는 **실험·레거시 배치 러너**다.
+ *   기본 러너(runner.ts, TRIPLE)와 앱은 이 파일을 쓰지 않는다. 엔진도 별개(allIn.ts).
+ *   실행 경로: scripts/auto_trade.ts 에 STRATEGY=ALLIN → 이 파일 → src/engine/allIn.ts.
+ *   기본값(STRATEGY 미지정)은 runner.ts + tripleEngine 이다. 헷갈리면 runner.ts 머리말 참고.
+ *
  * · 판단: src/engine/allIn.ts(백테스트와 같은 코드). 어제 종가까지의 일봉으로 판단하고
  *   오늘 개장 슬롯에서 집행한다(백테스트의 '종가 판단 → 다음날 시가 체결'과 같다).
  * · 집행 순서: 매도 → (현금 부족분) SPY 매도 → 매수 → 남은 현금 SPY 매수(현금 0).

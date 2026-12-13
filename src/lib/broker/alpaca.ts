@@ -418,9 +418,23 @@ function messageOf(body: Record<string, unknown> | null): string | null {
   return typeof msg === 'string' && msg.length ? msg : null;
 }
 
+/** Alpaca 가 소수점·notional 거절에 실제로 쓰는 문구들(소문자). */
+const FRACTION_REJECTIONS = [
+  'fraction',
+  'notional',
+  'whole share',
+  'whole number of shares',
+  'must be an integer',
+  'cannot be traded in fractional',
+];
+
 function isFractionRejection(body: Record<string, unknown> | null): boolean {
   const msg = (messageOf(body) ?? '').toLowerCase();
-  return msg.includes('fraction') || msg.includes('notional') || msg.includes('qty');
+  if (!msg) return false;
+  // 소수점·금액(notional) 주문 자체가 막혔다는 문장만 잡는다.
+  // 'qty' 한 단어만으로는 반응하지 않는다 — 수량 부족·정수 위반 같은 다른 거절까지 다시 보내면
+  // 같은 주문을 두 번 낼 수 있기 때문이다.
+  return FRACTION_REJECTIONS.some((needle) => msg.includes(needle));
 }
 
 function trimQty(qty: number): string {

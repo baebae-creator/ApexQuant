@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtNum } from '../lib/format';
+import { dispatchModeOf, type OrderDispatchMode } from '../lib/dispatch';
 import type { BrokerKeys } from '../lib/keys';
 import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented } from '../components/UI';
 import { Icon } from '../components/Icon';
@@ -102,8 +103,8 @@ export function BrokerScreen() {
     setBusyK(false);
   };
 
-  const dispatchMode: 'off' | 'confirm' | 'auto' = !b.mirror ? 'off' : b.autoSync ? 'auto' : 'confirm';
-  const onDispatch = (v: 'off' | 'confirm' | 'auto') => {
+  const dispatchMode: OrderDispatchMode = dispatchModeOf(b);
+  const onDispatch = (v: OrderDispatchMode) => {
     const live = b.kisMode === 'real' || b.alpacaMode === 'live';
     if (v === 'auto' && live && Platform.OS !== 'web') {
       Alert.alert(t('broker.autoWarnTitle'), t('broker.autoWarnBody'), [

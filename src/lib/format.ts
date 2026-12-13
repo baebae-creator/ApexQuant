@@ -1,4 +1,6 @@
 /** 숫자·통화·퍼센트 표기. 통화 토글(USD/KRW)은 화면에서 환율을 넘겨 결정한다. */
+import { DEFAULT_USD_KRW } from './fx';
+
 export type Currency = 'USD' | 'KRW';
 
 export function fmtMoney(
@@ -75,8 +77,8 @@ export function fmtTimeAgo(ts: number | null, lang: 'en' | 'ko', now = Date.now(
   return lang === 'ko' ? `${d}일 전` : `${d}d ago`;
 }
 
-/** 화면 표시용 환율. 시세에서 USDKRW=X 를 받아 갱신한다. */
-export let krwRate = 1385;
+/** 화면 표시용 환율. 시세에서 USDKRW=X 를 받아 갱신한다. 초기값은 공용 기본값. */
+export let krwRate = DEFAULT_USD_KRW;
 export function setKrwRate(rate: number) {
   if (Number.isFinite(rate) && rate > 100) krwRate = rate;
 }

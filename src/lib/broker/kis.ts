@@ -23,6 +23,7 @@ import {
   describeError,
   readJson,
 } from './types';
+import { DEFAULT_USD_KRW } from '../fx';
 
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -468,7 +469,8 @@ export class KisByoAdapter implements BrokerAdapter {
     }
 
     const usdKrw = summary.usdKrw && summary.usdKrw > 0 ? summary.usdKrw : 0;
-    const fx = usdKrw > 0 ? usdKrw : 1400; // 환율 조회가 실패해도 미국 보유를 0원으로 표시하지 않는다.
+    // 환율 조회가 실패해도 미국 보유를 0원으로 표시하지 않는다 — 앱 화면과 같은 기본값을 쓴다.
+    const fx = usdKrw > 0 ? usdKrw : DEFAULT_USD_KRW;
     const usdCash = summary.usdCash ?? 0;
     const usPositionsValue = us.positions.reduce((s, p) => s + p.marketValue, 0);
     const usdEvaluation = summary.usdEvaluation && summary.usdEvaluation > 0 ? summary.usdEvaluation : usPositionsValue;

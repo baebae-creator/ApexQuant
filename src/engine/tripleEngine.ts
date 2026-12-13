@@ -1,6 +1,16 @@
 /**
  * ApexQuant — `GuruPickTripleEngine` 전략 엔진의 TypeScript 포트.
  *
+ * ■ 이 파일이 '지금 출시되는 전략'이다 (apk-15/apk-16 · Triple Engine + BTC + Buffett Exits).
+ *   · 모바일 앱: src/store.tsx 의 scan()·executeSignal() 이 이 엔진을 돌린다.
+ *   · 기본 무인 자동매매: scripts/auto_trade.ts (STRATEGY 미지정 또는 TRIPLE) →
+ *     src/lib/autoTrade/runner.ts → 이 엔진. `.github/workflows/auto-trade.yml` 이 부른다.
+ *   · 백테스트 카드(src/data/backtest.ts) 수치도 이 엔진 기준이다.
+ *   · 이 파일의 규칙(비중·임계값·매도 기준)은 사용자 확정 사항이므로 리뷰·버그 수정 외에는 바꾸지 않는다.
+ *
+ * ■ `src/engine/allIn.ts` 는 다른 엔진이다 — 실험·배치 전용(STRATEGY=ALLIN).
+ *   앱을 구동하지 않고, 기본 자동매매도 이 파일을 쓰지 않는다. 경계 설명은 allIn.ts 머리말 참고.
+ *
  * 원본: 사용자의 Python `GuruPickTripleEngine` (2026-12-12 최종 사양,
  * attachments/2026-12-12/Pasted text-ddc0d34bbe7545b3b41c3380ba56658c.txt).
  *
@@ -19,6 +29,31 @@ export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
 export type BtcCycleAction = 'HOLD' | 'SELL_EXIT' | 'STRICT_NO_HOLD';
+
+// ---------------------------------------------------------------------------
+// 실행 계층 공통 — 미세 변동 주문 가드 (2026-12-13)
+// ---------------------------------------------------------------------------
+/**
+ * 수수료 누수를 막는 주문 하한 — 엔진의 판단 규칙(비중·임계값·백테스트 수치)은 건드리지 않고,
+ * **주문을 실제로 내는 순간에만** 적용한다.
+ *
+ * · MIN_ORDER_USD — 이 금액 미만 주문은 수수료·최소 단위 문제로 기대 이익이 없다.
+ * · DRIFT_THRESHOLD — 포트폴리오의 2% 미만을 움직이는 매수는 "미세 변동"으로 보고 건너뛴다
+ *   (같은 종목을 조금씩 계속 더 사고팔면 수수료만 쌓인다).
+ * · 두 기준 모두 매수(BUY)에 적용하고, 매도(SELL)는 금액 하한만 본다 — 리스크를 줄이는
+ *   청산을 크기 때문에 미루면 손실이 커지므로 비중 2% 기준으로 막지 않는다.
+ *
+ * 실제 적용: `src/lib/autoTrade/runner.ts` 의 planOrders(), 앱의 증권사 전송(mirrorToBroker).
+ */
+export const MIN_ORDER_USD = 50;
+export const DRIFT_THRESHOLD = 0.02;
+
+/** 매수 주문이 포트폴리오 대비 2% 미만인가(미세 변동). navUsd 가 0 이하면 검사하지 않는다. */
+export function isDriftOrder(notional: number, navUsd: number): boolean {
+  if (!(navUsd > 0)) return false;
+  if (!(notional > 0)) return true;
+  return notional < DRIFT_THRESHOLD * navUsd;
+}
 
 export interface RawMarketRecord {
   ticker: string;

@@ -224,6 +224,10 @@ const EN: Dict = {
   'engine.trades': '5x Long entries {entries} · +400% exits {exits}',
   'engine.vsSpy': 'S&P 500 hold {cagr}% / max drawdown {mdd}%',
   'engine.bounces': 'Bounce record {wins}W / {losses}L',
+  'engine.sharpe': 'Sharpe',
+  'engine.winRate': 'Win rate',
+  'engine.payoff': 'Payoff',
+  'engine.metricsBasis': '2015–2026 · measured on {n} closed trades (daily NAV Sharpe)',
   'engine.backtestNote':
     'Perpetual holding is gone. The 5x Long track keeps the +400% full take-profit and adds Warren Buffett-style exits: a one-time 50% trim once a position is up 2× and trades above 1.8× its 200-day average, and a full exit after a year or more when it sits 25% below cost, under 0.85× the 200-day and more than 15% lower over 12 months — tested with former leaders that crashed (HPQ · NOK · BB · PTON · ZM). That cut the 2015–2026 max drawdown to 27.38%, below holding the S&P 500 (33.7%). The raw number is still inflated by the 2017 bitcoin spike (+565%) and survivorship bias; after tax and slippage, a realistic live expectation is 15–25% a year.',
   'engine.disclaimerBacktest':
@@ -431,6 +435,7 @@ const EN: Dict = {
   'broker.failed': 'Connection failed. Check the keys and the environment.',
   'broker.needKeys': 'Fill in all fields first.',
   'broker.proRequired': 'Pro unlocks broker auto-sync.',
+  'broker.microSkipped': 'Too small to send: under $50 or less than 2% of the book — fees would eat it.',
   'broker.keysLocal': 'Stored locally · never uploaded',
   'broker.orderNote': 'Live order submission is available once the connection test passes.',
   'broker.alpacaPaperNote': 'Paper endpoint: paper-api.alpaca.markets · no real money.',
@@ -509,7 +514,7 @@ const EN: Dict = {
   'disclaimer.short':
     'Self-directed tool. Not investment advice. Markets can lose money — including all of it.',
   'disclaimer.long':
-    'ApexQuant is a self-directed quant automation and paper-trading tool. It does not provide investment advice, portfolio management, or a recommendation to buy or sell any security. The engine implements rules you configure. Backtests are hypothetical, include survivorship bias, and exclude taxes, slippage and fees. You are solely responsible for orders sent to your broker.',
+    'ApexQuant is a self-directed quant automation and paper-trading tool. It does not provide investment advice, portfolio management, or a recommendation to buy or sell any security. The engine implements rules you configure. Backtests are hypothetical and include survivorship bias: they reflect trading fees (0.25% on stocks, 0.05% on crypto) but exclude taxes and slippage. Figures are pre-tax. You are solely responsible for orders sent to your broker.',
   'disclaimer.title': 'Risk & non-advisory disclaimer',
 
   'quotes.offline': 'Live quotes are unreachable. Showing cached sample prices.',
@@ -783,6 +788,10 @@ const KO: Dict = {
   'engine.trades': '장기 5배 진입 {entries}회 · +400% 익절 {exits}회',
   'engine.vsSpy': 'S&P500 보유 {cagr}% · 최대 낙폭 {mdd}%',
   'engine.bounces': '반등 성적 {wins}승 / {losses}패',
+  'engine.sharpe': '샤프 지수',
+  'engine.winRate': '승률',
+  'engine.payoff': '손익비',
+  'engine.metricsBasis': '2015~2026 · 청산 {n}건 실측(샤프는 일간 NAV 기준)',
   'engine.backtestNote':
     '평생 안 파는 영구 보유는 폐지하고, 5배 롱에 워런 버핏이 오래 든 주식을 팔 때 쓰는 기준을 붙였어요 — ① +400%(5배) 전량 익절은 그대로 두고, ② 수익 2배 이상이면서 주가가 200일선의 1.8배를 넘으면 딱 한 번 절반만 익절, ③ 1년 이상 보유했는데 원금 대비 -25% 아래이면서 200일선의 0.85배 밑이고 최근 12개월 -15%보다 나쁘면 전량 청산. 추락했던 옛 주도주(HPQ · NOK · BB · PTON · ZM)까지 넣어 시험했고, 그 덕에 2015~2026 최대낙폭이 -27.38%로 S&P500 보유(-33.7%)보다 작아요. 2017년 비트코인 폭등(+565%)과 생존 편향 때문에 원수치는 여전히 부풀어 있고, 세금·슬리피지까지 빼면 실전 기대치는 연 15~25%예요.',
   'engine.disclaimerBacktest':
@@ -987,6 +996,7 @@ const KO: Dict = {
   'broker.failed': '연결에 실패했습니다. 키와 환경을 확인하세요.',
   'broker.needKeys': '모든 항목을 먼저 입력하세요.',
   'broker.proRequired': '증권사 자동 동기화는 Pro 기능입니다.',
+  'broker.microSkipped': '너무 작아 보내지 않았어요 — $50 미만이거나 계좌의 2% 미만이라 수수료가 더 큽니다.',
   'broker.keysLocal': '기기에만 저장 · 업로드 없음',
   'broker.orderNote': '연결 테스트를 통과하면 실제 주문 전송이 가능합니다.',
   'broker.alpacaPaperNote': '모의 주소: paper-api.alpaca.markets · 실제 돈이 나가지 않습니다.',
@@ -1064,7 +1074,7 @@ const KO: Dict = {
 
   'disclaimer.short': '본인 운용 도구입니다. 투자 조언이 아닙니다. 시장에서는 원금 전액을 잃을 수 있습니다.',
   'disclaimer.long':
-    'ApexQuant는 본인이 직접 운용하는 퀀트 자동화·모의투자 도구입니다. 투자 조언, 자산 운용, 특정 증권의 매수·매도 권유를 제공하지 않습니다. 엔진은 본인이 설정한 규칙을 실행합니다. 백테스트는 가정에 기반하며 생존 편향이 있고 세금·슬리피지·수수료를 반영하지 않습니다. 증권사로 보내는 주문의 책임은 전적으로 본인에게 있습니다.',
+    'ApexQuant는 본인이 직접 운용하는 퀀트 자동화·모의투자 도구입니다. 투자 조언, 자산 운용, 특정 증권의 매수·매도 권유를 제공하지 않습니다. 엔진은 본인이 설정한 규칙을 실행합니다. 백테스트는 가정에 기반하며 생존 편향이 있고, 수수료(주식 0.25% · 코인 0.05%)는 반영했지만 세금·슬리피지는 반영하지 않았습니다(세전 수치). 증권사로 보내는 주문의 책임은 전적으로 본인에게 있습니다.',
   'disclaimer.title': '위험·면책 고지',
 
   'quotes.offline': '실시간 시세를 받을 수 없어 캐시된 예시 가격을 보여 줍니다.',

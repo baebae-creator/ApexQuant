@@ -5,11 +5,12 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtPct } from '../lib/format';
+import { DEFAULT_USD_KRW } from '../lib/fx';
 import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented, Stepper } from '../components/UI';
 import { Icon } from '../components/Icon';
 import { StrategyRules } from '../components/StrategyRules';
 
-const VERSION = '0.1.3';
+const VERSION = '0.1.7'; // app.json·package.json 과 같은 값으로 둔다.
 
 export function SettingsScreen() {
   const {
@@ -68,7 +69,7 @@ export function SettingsScreen() {
             scroll
           />
           <Text style={[T.meta, { fontSize: 9.5, marginTop: 8 }]}>
-            1 USD = ₩{(market?.usdKrw ?? 1385).toFixed(0)}
+            1 USD = ₩{(market?.usdKrw ?? DEFAULT_USD_KRW).toFixed(0)}
           </Text>
         </Card>
       </View>

@@ -18,6 +18,9 @@ import { SelectionCriteria } from '../components/SelectionCriteria';
 type ScenarioKind = 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc';
 const SCENARIOS: ScenarioKind[] = ['pandemic', 'long', 'bounce', 'overheat', 'btc'];
 
+/** 카드 하단 세부 지표의 기준 실행 — 카드 헤드라인과 같은 2015~2026 버핏 매도 구간. */
+const BT_RECENT = BACKTESTS.find((b) => b.key === 'recent') ?? BACKTESTS[BACKTESTS.length - 1];
+
 export function EngineScreen() {
   const {
     state,
@@ -473,6 +476,26 @@ export function EngineScreen() {
               </View>
             ))}
           </View>
+          {/* 세부 지표 — 같은 실행의 일간 NAV·체결 기록에서 계산한 실측값 */}
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+            {[
+              { key: 'engine.sharpe', value: BT_RECENT.metrics.sharpe.toFixed(2), tone: C.blueBright },
+              { key: 'engine.winRate', value: `${BT_RECENT.metrics.winRatePct.toFixed(0)}%`, tone: C.greenBright },
+              { key: 'engine.payoff', value: BT_RECENT.metrics.payoffRatio.toFixed(2), tone: C.gold },
+            ].map((m) => (
+              <View key={m.key} style={styles.metricTag}>
+                <Text style={[T.micro, { fontSize: 8.5, letterSpacing: 0.6 }]} numberOfLines={1}>
+                  {t(m.key).toUpperCase()}
+                </Text>
+                <Text style={[T.numSm, { fontSize: 13, marginTop: 1, color: m.tone }]} numberOfLines={1}>
+                  {m.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+          <Text style={[T.meta, { fontSize: 9, marginTop: 6, color: C.textFaint }]} numberOfLines={2}>
+            {t('engine.metricsBasis', { n: BT_RECENT.metrics.closedTrades })}
+          </Text>
           <View style={{ marginTop: 14 }}>
             <Text style={[T.micro, { fontSize: 9, marginBottom: 6 }]}>{t('engine.annual').toUpperCase()}</Text>
             <AnnualBars data={ANNUAL_RETURNS.map((a) => ({ year: a.year, pct: a.pct }))} />
@@ -566,5 +589,13 @@ const styles = StyleSheet.create({
     borderColor: C.border,
     borderRadius: S.radiusSm,
     padding: 10,
+  },
+  metricTag: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: C.surfaceAlt,
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
   },
 });
