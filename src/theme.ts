@@ -105,6 +105,7 @@ export const TRACK_COLORS: Record<string, string> = {
   PANDEMIC_VACCINE: C.purple,
   CASH_GOLD: C.gold,
   DEFENSE_PARKING: C.gold,
+  FOREVER_TECH: C.greenBright,
 };
 
 export const TRACK_LABEL_KEY: Record<string, string> = {
@@ -112,6 +113,7 @@ export const TRACK_LABEL_KEY: Record<string, string> = {
   CRASH_BOUNCE: 'track.bounce',
   PANDEMIC_VACCINE: 'track.vaccine',
   DEFENSE_PARKING: 'track.parking',
+  FOREVER_TECH: 'track.foreverTech',
 };
 
 export const REGIME_COLOR: Record<string, { fg: string; bg: string; line: string }> = {

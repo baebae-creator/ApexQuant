@@ -36,6 +36,7 @@ export function EngineScreen() {
     btcRow,
     btcRule,
     openDetail,
+    positionRows,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -167,6 +168,74 @@ export function EngineScreen() {
         <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 10 }]}>{t('engine.btcPolicyBody')}</Text>
       </Card>
 
+      {/* 신기술 주도주 영구 보유 — 매년 그 해 이익의 2% */}
+      <Card style={{ marginTop: 12 }} pad={15}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }}>
+            <Icon name="layers" size={15} color={C.greenBright} />
+            <Text style={[T.micro]} numberOfLines={1}>
+              {t('engine.foreverTech').toUpperCase()}
+            </Text>
+          </View>
+          <Pill label={t('engine.foreverTechPct')} tone="green" size="xs" />
+        </View>
+        <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 9 }]}>{t('engine.foreverTechBody')}</Text>
+        {info?.foreverTech ? (
+          <View style={{ marginTop: 11, gap: 7 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechLeader')}</Text>
+              <Text style={[T.bodySm, { color: C.text, fontWeight: '700' }]} numberOfLines={1}>
+                {info.foreverTech.leader
+                  ? `${info.foreverTech.leader} · ${sectorLabel(info.foreverTech.sector ?? '')}`
+                  : t('engine.foreverTechNone')}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechProfit')}</Text>
+              <Text style={[T.numSm, { fontSize: 12.5, color: info.foreverTech.annualProfit > 0 ? C.greenBright : C.textSub }]}>
+                {fmtMoney(info.foreverTech.annualProfit, state.currency)}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechSeed')}</Text>
+              <Text style={[T.numSm, { fontSize: 12.5 }]}>{fmtMoney(info.foreverTech.amount, state.currency)}</Text>
+            </View>
+            <Pill
+              label={
+                info.foreverTech.seeded
+                  ? t('engine.foreverTechDone', { year: info.foreverTech.year, ticker: info.foreverTech.leader ?? '—' })
+                  : t('engine.foreverTechWait')
+              }
+              tone={info.foreverTech.seeded ? 'green' : info.foreverTech.leader ? 'amber' : 'neutral'}
+              size="xs"
+            />
+          </View>
+        ) : (
+          <Text style={[T.meta, { fontSize: 10.5, marginTop: 9 }]}>{t('engine.foreverTechScanFirst')}</Text>
+        )}
+        {positionRows.filter((r) => r.position.track === 'FOREVER_TECH').length ? (
+          <View style={{ marginTop: 11 }}>
+            <Divider style={{ marginBottom: 9 }} />
+            {positionRows
+              .filter((r) => r.position.track === 'FOREVER_TECH')
+              .map((r) => (
+                <View key={r.position.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <Text style={[T.h3, { fontSize: 13, width: 62 }]} numberOfLines={1}>
+                    {r.position.ticker}
+                  </Text>
+                  <Text style={[T.meta, { fontSize: 10, flex: 1 }]} numberOfLines={1}>
+                    {t('engine.foreverTechHold')}
+                  </Text>
+                  <Text style={[T.numSm, { fontSize: 12 }]}>{fmtMoney(r.value, state.currency)}</Text>
+                  <Text style={[T.meta, { fontSize: 10, width: 56, textAlign: 'right', color: r.pnlPct >= 0 ? C.greenBright : C.redBright }]}>
+                    {fmtPct(r.pnlPct)}
+                  </Text>
+                </View>
+              ))}
+          </View>
+        ) : null}
+      </Card>
+
       {/* 시그널 */}
       <View style={{ marginTop: 18 }}>
         <SectionTitle
@@ -186,7 +255,7 @@ export function EngineScreen() {
         ) : (
           <View style={{ gap: 8 }}>
             {pendingSignals.map((sig) => {
-              const buy = sig.action.startsWith('BUY_') || sig.action.startsWith('ACCUMULATE_');
+              const buy = sig.action.startsWith('BUY_') || sig.action.startsWith('ACCUMULATE_') || sig.action.startsWith('SEED_');
               const color = TRACK_COLORS[sig.track] ?? C.slate;
               return (
                 <Card key={sig.id} pad={13} tone={buy ? 'green' : 'amber'}>

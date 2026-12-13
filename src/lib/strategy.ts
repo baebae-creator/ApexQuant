@@ -91,10 +91,16 @@ const ACTIONABLE = [
   'STOP_LOSS_VACCINE',
   'SELL_ALL',
   'BTC_CYCLE_FORCE_EXIT',
+  'SEED_FOREVER_TECH',
 ];
 
 export function isActionable(event: EngineEvent): boolean {
   return ACTIONABLE.includes(event.action) || event.action.startsWith('ACCUMULATE_VACCINE_');
+}
+
+/** 매수성 이벤트 — BUY_/ACCUMULATE_/SEED_(신기술 주도주 영구 보유 씨앗). */
+export function isBuyEvent(e: { action: string }): boolean {
+  return e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_') || e.action.startsWith('SEED_');
 }
 
 export function signalKey(event: EngineEvent, day: string): string {
@@ -111,6 +117,7 @@ export function signalTitleKey(action: string): string {
   if (action === 'STOP_LOSS_VACCINE') return 'signal.stopLossVaccine';
   if (action === 'SELL_ALL') return 'signal.sellAll';
   if (action === 'BTC_CYCLE_FORCE_EXIT') return 'signal.btcExit';
+  if (action === 'SEED_FOREVER_TECH') return 'signal.foreverTech';
   return 'signal.buyLong';
 }
 

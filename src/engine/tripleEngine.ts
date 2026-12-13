@@ -14,7 +14,7 @@
  */
 
 export type AssetClass = 'EQUITY' | 'CRYPTO_BTC' | 'GOLD' | 'CASH_MMF';
-export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING';
+export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING' | 'FOREVER_TECH';
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
 export type BtcCycleAction = 'HOLD' | 'SELL_EXIT' | 'STRICT_NO_HOLD';
@@ -90,6 +90,8 @@ export interface Position {
   entryPrice: number;
   stopLow: number;
   trancheStep: number;
+  /** 영구 보유(FOREVER_TECH) 씨앗을 심은 해 — 한 해에 한 번만 심는다. */
+  openedYear?: number;
 }
 
 export interface StrategyConfig {
@@ -153,6 +155,8 @@ export interface StrategyConfig {
   withdrawalOrder: ('CASH_MMF' | 'GOLD')[];
   /** 앱 적응값 — Python 의 `funded >= 10_000`(원) 을 USD 계좌에 맞게 바꾼 값. */
   minOrderNotional: number;
+  /** 신기술 주도주 영구 보유 — 그 해 이익의 2%를 씨앗으로 넣는다. */
+  foreverTechSeedRatio: number;
 }
 
 /** 원본 StrategyConfig 의 기본값. 자본만 계좌에 맞게 바꿔 쓴다. */
@@ -211,12 +215,33 @@ export function defaultStrategyConfig(totalCapital = 100_000): StrategyConfig {
     bounceStopLossPct: -0.15,
     withdrawalOrder: ['CASH_MMF', 'GOLD'],
     minOrderNotional: 10,
+    foreverTechSeedRatio: 0.02,
   };
 }
 
 // =============================================================================
 // 2. 비트코인 4년 주기 정책
 // =============================================================================
+//
+// 올빵 전략(src/engine/allIn.ts)과 같은 달력이다(사용자 확정 2026-12-13).
+//  · 하락한 해 2014·2018·2022·2026·2030… 다음 해 1월에 매수 — 비트코인 자금은 20% 한도
+//  · 4년 주기 마지막 해 2017·2021·2025·2029… 12월 20일 이후 전량 매도
+//  · 하락한 해(2026 등)는 STRICT_NO_HOLD — 신규 진입·보유 금지
+//
+// `at`(날짜)을 주면 월 단위까지 본다. 안 주면 연 단위 라벨만 쓴다(예전 호출·요약 화면).
+export const BTC_DOWN_YEARS = [2014, 2018, 2022, 2026, 2030, 2034];
+
+/** 날짜 → 연·월·일. 'YYYY-MM-DD' 문자열도 받는다. */
+function ymd(at: Date | string): { year: number; month: number; day: number } {
+  if (typeof at === 'string') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(at);
+    if (m) return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+    const d = new Date(at);
+    return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+  }
+  return { year: at.getFullYear(), month: at.getMonth() + 1, day: at.getDate() };
+}
+
 export class BitcoinCyclePolicy {
   explicitYearActions: Record<number, BtcCycleAction> = {
     2023: 'HOLD',
@@ -225,44 +250,132 @@ export class BitcoinCyclePolicy {
     2026: 'STRICT_NO_HOLD',
   };
   btcTickers = ['BTC', 'BTC-USD', 'BTC/KRW', 'IBIT'];
+  /** 주기 마지막 해 매도 개시일 — 12월 20일 이후. */
+  sellMonth = 12;
+  sellDay = 20;
+  /** 비트코인 슬리브 최대 비중(자금의 20%). */
+  maxAllocRatio = 0.2;
 
   isBtc(ticker: string, assetClass = ''): boolean {
     return this.btcTickers.includes(ticker.toUpperCase()) || assetClass.toUpperCase() === 'CRYPTO_BTC';
   }
 
+  /** 하락한 해 — 다음 해 1월이 매수 창. */
+  isDownYear(year: number): boolean {
+    if (BTC_DOWN_YEARS.includes(year)) return true;
+    return (((year - 2018) % 4) + 4) % 4 === 0;
+  }
+
+  /** 4년 주기 마지막 해 — 12월 20일 이후 매도. */
+  isCycleEndYear(year: number): boolean {
+    return this.isDownYear(year + 1);
+  }
+
+  /** 매수 창: 하락한 해 다음 해 1월. */
+  isBuyMonth(year: number, month: number): boolean {
+    return month === 1 && this.isDownYear(year - 1);
+  }
+
+  /** 12월 20일 이후인가. */
+  inSellWindow(at: Date | string): boolean {
+    const d = ymd(at);
+    return d.month > this.sellMonth || (d.month === this.sellMonth && d.day >= this.sellDay);
+  }
+
   getActionForYear(year: number): BtcCycleAction {
     const explicit = this.explicitYearActions[year];
     if (explicit) return explicit;
-    const posIn4yr = ((((year - 2023) % 4) + 4) % 4) + 1;
-    if (posIn4yr === 1 || posIn4yr === 2) return 'HOLD';
-    if (posIn4yr === 3) return 'SELL_EXIT';
-    return 'STRICT_NO_HOLD';
+    if (this.isCycleEndYear(year)) return 'SELL_EXIT';
+    if (this.isDownYear(year)) return 'STRICT_NO_HOLD';
+    return 'HOLD';
   }
 
-  allowsEntry(year: number, ticker: string, assetClass = ''): boolean {
+  /** 오늘 날짜 기준 실효 행동 — 12월 20일 전 주기 마지막 해는 아직 '보유'다. */
+  getActionForDate(at: Date | string): BtcCycleAction {
+    const year = ymd(at).year;
+    const action = this.getActionForYear(year);
+    if (action === 'SELL_EXIT' && !this.inSellWindow(at)) return 'HOLD';
+    return action;
+  }
+
+  /** 신규 진입 — HOLD 해의 매수 창(하락한 해 다음 해 1월)에만. 날짜가 없으면 연 단위. */
+  allowsEntry(year: number, ticker: string, assetClass = '', at?: Date | string): boolean {
     if (!this.isBtc(ticker, assetClass)) return true;
-    return this.getActionForYear(year) === 'HOLD';
+    if (this.getActionForYear(year) !== 'HOLD') return false;
+    if (at === undefined) return true;
+    const d = ymd(at);
+    return this.isBuyMonth(d.year, d.month);
   }
 
+  /** 강제 청산 — 하락한 해는 즉시, 주기 마지막 해는 12월 20일 이후에만. */
   requiresForcedExit(
     year: number,
     ticker: string,
     assetClass = '',
+    at?: Date | string,
   ): { action: BtcCycleAction } | null {
     if (!this.isBtc(ticker, assetClass)) return null;
     const action = this.getActionForYear(year);
-    if (action === 'SELL_EXIT') return { action };
     if (action === 'STRICT_NO_HOLD') return { action };
+    if (action === 'SELL_EXIT') {
+      if (at !== undefined && !this.inSellWindow(at)) return null;
+      return { action };
+    }
     return null;
   }
 
-  /** 4년 주기 전체(직전·현재·다음 해) — UI 배지용. */
+  /** 4년 주기 전체 — UI 배지용. */
   cycleRow(year: number) {
     return [0, 1, 2, 3].map((offset) => {
       const y = year + offset;
       return { year: y, action: this.getActionForYear(y) };
     });
   }
+}
+
+// =============================================================================
+// 2-1. 신기술 주도주 영구 보유 (매년 그 해 이익의 2% → 신기술 섹터 1위)
+// =============================================================================
+//
+// 사용자 규칙(2026-12-13 추가): "매년 신기술 섹터가 나오면 수익금의 2%를 수익금 섹터 주도주에
+// 넣고 가만히 계속 냅두기". 그래서 FOREVER_TECH 포지션은 손절·+400% 익절·구조적 청산 대상이 아니다.
+
+/** 신기술 섹터 — 이 중 그해 모멘텀 1위 종목을 영구 보유한다. */
+export const EMERGING_TECH_SECTORS = [
+  'AI_SOFTWARE',
+  'SEMICONDUCTOR',
+  'ROBOTICS',
+  'BCI',
+  'GENETICS_BIO',
+  'SMR_FOUNDRY_POWER',
+];
+
+export interface ForeverTechSeedInput {
+  year: number;
+  /** 그 해 이익(연초 NAV 대비). 0 이하면 심지 않는다. */
+  annualProfit: number;
+  /** 올해 이미 심었는가(저장된 씨앗 연도). */
+  alreadyThisYear: boolean;
+  leaderTicker: string | null;
+  leaderSector?: string;
+}
+
+/** 후보 중 신기술 섹터의 모멘텀 1위. 없으면 null(아무 종목이나 사지 않는다). */
+export function pickForeverTechLeader(
+  candidates: {
+    ticker: string;
+    sector: string;
+    growthMomentumScore: number;
+    qualityScore: number;
+    isStructurallyBroken?: boolean;
+  }[],
+): { ticker: string; sector: string } | null {
+  const pool = candidates.filter((c) => EMERGING_TECH_SECTORS.includes(c.sector) && !c.isStructurallyBroken);
+  if (!pool.length) return null;
+  const best = [...pool].sort(
+    (a, b) => b.growthMomentumScore - a.growthMomentumScore || b.qualityScore - a.qualityScore,
+  )[0];
+  return { ticker: best.ticker, sector: best.sector };
 }
 
 // =============================================================================
@@ -871,6 +984,13 @@ export class GuruPickTripleEngine {
     return this.cash + invested;
   }
 
+  /** 비트코인 슬리브 평가액(BTC·IBIT 등) — 20% 한도 검사용. */
+  btcSleeveValue(prices: Record<string, number>): number {
+    return this.positions
+      .filter((p) => this.btcPolicy.isBtc(p.ticker, p.assetClass))
+      .reduce((sum, p) => sum + p.shares * (prices[p.ticker] ?? p.entryPrice), 0);
+  }
+
   static isParkingAsset(assetClass: AssetClass): boolean {
     return assetClass === 'CASH_MMF' || assetClass === 'GOLD';
   }
@@ -982,19 +1102,63 @@ export class GuruPickTripleEngine {
     );
   }
 
-  managePositions(snap: MarketSnapshot, year: number): EngineEvent[] {
+  /**
+   * 신기술 주도주 영구 보유 씨앗 — 그 해 이익의 2%로 산다. 만든 뒤에는 손대지 않는다:
+   * managePositions 가 FOREVER_TECH 를 건너뛰므로 +400% 익절·손절·구조적 청산이 없다.
+   * 이익이 0 이하거나 올해 이미 심었으면 아무 것도 하지 않는다.
+   */
+  seedForeverTech(input: ForeverTechSeedInput, prices: Record<string, number>): EngineEvent | null {
+    if (input.alreadyThisYear || !input.leaderTicker) return null;
+    if (!(input.annualProfit > 0)) return null;
+    if (this.positions.some((p) => p.track === 'FOREVER_TECH' && p.openedYear === input.year)) return null;
+    const price = prices[input.leaderTicker] ?? 0;
+    if (price <= 0) return null;
+    const want = input.annualProfit * this.cfg.foreverTechSeedRatio;
+    if (want < this.cfg.minOrderNotional) return null;
+    const funded = this.drawCashAndGold(want, prices, false);
+    if (funded < this.cfg.minOrderNotional) return null;
+    this.positions.push({
+      id: nextPositionId(),
+      track: 'FOREVER_TECH',
+      ticker: input.leaderTicker,
+      assetClass: 'EQUITY',
+      sector: input.leaderSector ?? 'GENERAL',
+      shares: funded / price,
+      entryPrice: price,
+      stopLow: 0,
+      trancheStep: 1,
+      openedYear: input.year,
+    });
+    return {
+      track: 'FOREVER_TECH',
+      ticker: input.leaderTicker,
+      action: 'SEED_FOREVER_TECH',
+      amount: round2(funded),
+      shares: funded / price,
+      price,
+      sector: input.leaderSector,
+      reasonParams: {
+        year: input.year,
+        pct: Math.round(this.cfg.foreverTechSeedRatio * 100),
+        profit: round2(input.annualProfit),
+      },
+    };
+  }
+
+  managePositions(snap: MarketSnapshot, year: number, at?: Date): EngineEvent[] {
     const signals: EngineEvent[] = [];
     const kept: Position[] = [];
 
     for (const pos of this.positions) {
-      if (pos.ticker !== snap.ticker || pos.track === 'DEFENSE_PARKING') {
+      // 영구 보유는 팔지 않는다 — 익절·손절·구조적 청산·BTC 게이트 모두 적용하지 않는다.
+      if (pos.ticker !== snap.ticker || pos.track === 'DEFENSE_PARKING' || pos.track === 'FOREVER_TECH') {
         kept.push(pos);
         continue;
       }
       const pnl = (snap.price - pos.entryPrice) / pos.entryPrice;
 
       const btcForce = this.cfg.btcCycleGateEnabled
-        ? this.btcPolicy.requiresForcedExit(year, pos.ticker, pos.assetClass)
+        ? this.btcPolicy.requiresForcedExit(year, pos.ticker, pos.assetClass, at)
         : null;
       if (btcForce) {
         this.cash += pos.shares * snap.price;
@@ -1096,6 +1260,7 @@ export class GuruPickTripleEngine {
     snap: MarketSnapshot,
     prices: Record<string, number>,
     year: number,
+    at?: Date,
   ): EngineEvent[] {
     const signals: EngineEvent[] = [];
     if (
@@ -1109,12 +1274,15 @@ export class GuruPickTripleEngine {
 
     if (
       this.cfg.btcCycleGateEnabled &&
-      !this.btcPolicy.allowsEntry(year, snap.ticker, snap.assetClass)
+      !this.btcPolicy.allowsEntry(year, snap.ticker, snap.assetClass, at)
     ) {
       return signals;
     }
 
     const portVal = this.portfolioValue(prices);
+    // 비트코인은 자금의 20% 까지만 — 올빵 전략의 코인 슬리브와 같은 한도.
+    const btcSleeve = this.btcPolicy.isBtc(snap.ticker, snap.assetClass);
+    const btcRoom = btcSleeve ? Math.max(0, portVal * this.btcPolicy.maxAllocRatio - this.btcSleeveValue(prices)) : Number.POSITIVE_INFINITY;
 
     // [트랙 3] 팬데믹 백신 15% 한도 선행 분할 누적 (8배 = +700% 익절)
     if (this.canPreAccumulateVaccine(snap)) {
@@ -1163,8 +1331,9 @@ export class GuruPickTripleEngine {
       const maxAmt = portVal * this.cfg.long400xMaxAllocRatio;
       const usedAmt = this.trackValue('LONG_400X', prices);
       const room = Math.max(0, maxAmt - usedAmt);
-      if (room > 0) {
-        const targetAmt = Math.min(room, maxAmt * this.cfg.longTrancheRatio);
+      const btcCap = Math.min(room, btcRoom);
+      if (btcCap > 0) {
+        const targetAmt = Math.min(btcCap, maxAmt * this.cfg.longTrancheRatio);
         const fundingLogs: FundingLine[] = [];
         const funded = this.drawCashAndGold(targetAmt, prices, allowGold, fundingLogs);
         if (funded >= this.cfg.minOrderNotional) {
@@ -1202,8 +1371,9 @@ export class GuruPickTripleEngine {
       const maxAmt = portVal * this.cfg.bounceMaxAllocRatio;
       const usedAmt = this.trackValue('CRASH_BOUNCE', prices);
       const room = Math.max(0, maxAmt - usedAmt);
-      if (room > 0) {
-        const targetAmt = Math.min(room, maxAmt * this.cfg.bounceTrancheRatio);
+      const btcCap = Math.min(room, btcRoom);
+      if (btcCap > 0) {
+        const targetAmt = Math.min(btcCap, maxAmt * this.cfg.bounceTrancheRatio);
         const fundingLogs: FundingLine[] = [];
         const funded = this.drawCashAndGold(targetAmt, prices, false, fundingLogs);
         if (funded >= this.cfg.minOrderNotional) {
@@ -1249,7 +1419,7 @@ export class GuruPickTripleEngine {
     quarterLabel?: string,
     isQuarterEnd = false,
     rawRecordsForRefresh?: RawMarketRecord[],
-    options: { accrueInterest?: boolean } = {},
+    options: { accrueInterest?: boolean; now?: Date; foreverTech?: ForeverTechSeedInput } = {},
   ): StepResult {
     const events: EngineEvent[] = [];
 
@@ -1279,8 +1449,13 @@ export class GuruPickTripleEngine {
     const prices: Record<string, number> = {};
     for (const s of snapshots) prices[s.ticker] = s.price;
 
-    for (const s of snapshots) events.push(...this.managePositions(s, year));
-    for (const s of snapshots) events.push(...this.evaluateEntries(s, prices, year));
+    for (const s of snapshots) events.push(...this.managePositions(s, year, options.now));
+    for (const s of snapshots) events.push(...this.evaluateEntries(s, prices, year, options.now));
+    // 신기술 주도주 영구 보유 — 그 해 이익의 2%, 한 해에 한 번만.
+    if (options.foreverTech) {
+      const seed = this.seedForeverTech(options.foreverTech, prices);
+      if (seed) events.push(seed);
+    }
 
     let settlement: HwmRecord | null = null;
     if (isQuarterEnd && quarterLabel) {
@@ -1299,7 +1474,7 @@ export class GuruPickTripleEngine {
     return {
       year,
       quarter: quarterLabel ?? null,
-      btcCycleRule: this.btcPolicy.getActionForYear(year),
+      btcCycleRule: options.now ? this.btcPolicy.getActionForDate(options.now) : this.btcPolicy.getActionForYear(year),
       sectorLeadership: {
         currentLeader: this.sectorTracker.currentLeader,
         runnerUp: this.sectorTracker.runnerUp,
@@ -1328,12 +1503,17 @@ export class GuruPickTripleEngine {
   ): { applied: boolean; amount: number } {
     if (!price || price <= 0) return { applied: false, amount: 0 };
 
-    if (signal.action.startsWith('BUY_') || signal.action.startsWith('ACCUMULATE_')) {
+    if (signal.action.startsWith('BUY_') || signal.action.startsWith('ACCUMULATE_') || signal.action.startsWith('SEED_')) {
       const wanted = Math.max(0, signal.amount ?? 0);
       if (wanted < this.cfg.minOrderNotional) return { applied: false, amount: 0 };
       const track: Track =
         signal.track === 'PANDEMIC_VACCINE' ? 'PANDEMIC_VACCINE' : (signal.track as Track);
-      if (track !== 'LONG_400X' && track !== 'CRASH_BOUNCE' && track !== 'PANDEMIC_VACCINE') {
+      if (
+        track !== 'LONG_400X' &&
+        track !== 'CRASH_BOUNCE' &&
+        track !== 'PANDEMIC_VACCINE' &&
+        track !== 'FOREVER_TECH'
+      ) {
         return { applied: false, amount: 0 };
       }
       // 깊은 할인(35% 이상)일 때만 금을 꺼내는 원본 워터폴을 그대로 쓴다.
@@ -1352,6 +1532,8 @@ export class GuruPickTripleEngine {
         entryPrice: price,
         stopLow: Number(signal.stopLow ?? 0),
         trancheStep: Number(signal.step ?? 1),
+        openedYear:
+          track === 'FOREVER_TECH' ? Number(signal.reasonParams?.year ?? new Date().getFullYear()) : undefined,
       });
       return { applied: true, amount: funded };
     }

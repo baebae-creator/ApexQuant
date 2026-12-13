@@ -21,6 +21,7 @@ import {
   BitcoinCyclePolicy,
   GuruPickTripleEngine,
   defaultStrategyConfig,
+  pickForeverTechLeader,
   type BtcCycleAction,
   type EngineEvent,
   type Position,
@@ -57,6 +58,7 @@ import {
   buildSnapshots,
   dayKey,
   isActionable,
+  isBuyEvent,
   isQuarterEnd,
   quarterLabelOf,
   regimeOf,
@@ -106,6 +108,8 @@ export interface Book {
   navHistory: NavPoint[];
   trades: TradeRecord[];
   lastAccrualDay: string;
+  /** 신기술 주도주 영구 보유(2% 씨앗)를 심은 해 — 한 해에 한 번만. */
+  foreverTechYear?: number;
 }
 
 export interface SignalItem {
@@ -141,6 +145,15 @@ export interface ScanInfo {
   vaccinePool: string[];
   offline: boolean;
   nav: number;
+  /** 신기술 주도주 영구 보유 — 올해 이익의 2% 씨앗 상태. */
+  foreverTech?: {
+    year: number;
+    seeded: boolean;
+    leader: string | null;
+    sector: string | null;
+    annualProfit: number;
+    amount: number;
+  } | null;
 }
 
 export interface BrokerState {
@@ -226,6 +239,7 @@ export function defaultState(): Persisted {
       navHistory: [{ t: Date.now(), v: 100_000 }],
       trades: [],
       lastAccrualDay: '',
+      foreverTechYear: 0,
     },
     signals: [],
     scan: null,
@@ -280,10 +294,12 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
             entryPrice: Number(p.entryPrice) || 0,
             stopLow: Number(p.stopLow) || 0,
             trancheStep: Number(p.trancheStep) || 1,
+            openedYear: Number.isFinite(Number(p.openedYear)) ? Number(p.openedYear) : undefined,
           }))
         : [],
       navHistory: Array.isArray(book.navHistory) && book.navHistory.length ? book.navHistory.slice(-200) : base.book.navHistory,
       trades: Array.isArray(book.trades) ? book.trades.slice(-200) : [],
+      foreverTechYear: Number.isFinite(Number(book.foreverTechYear)) ? Number(book.foreverTechYear) : 0,
     },
     signals: Array.isArray(raw.signals) ? raw.signals.slice(0, 80) : [],
     broker: { ...base.broker, ...(raw.broker ?? {}) },
@@ -670,19 +686,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const now = new Date();
         const today = dayKey(now.getTime());
         const accrue = prev.book.lastAccrualDay !== today;
-        const result = sandbox.step(
-          snapshots,
-          now.getFullYear(),
-          quarterLabelOf(now),
-          isQuarterEnd(now),
-          undefined,
-          { accrueInterest: accrue },
-        );
-
         const priceMap: Record<string, number> = {};
         for (const s of snapshots) priceMap[s.ticker] = s.price;
 
+        // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 2%를 신기술 섹터 1위에 넣는다.
+        const year = now.getFullYear();
+        const jan1 = new Date(year, 0, 1).getTime();
+        const priorNav = [...prev.book.navHistory].reverse().find((p) => p.t < jan1);
+        const yearStartNav = priorNav?.v ?? prev.book.startCash;
+        const annualProfit = sandbox.portfolioValue(priceMap) - yearStartNav;
+        const ftLeader = pickForeverTechLeader(candidates);
+        const result = sandbox.step(
+          snapshots,
+          year,
+          quarterLabelOf(now),
+          isQuarterEnd(now),
+          undefined,
+          {
+            accrueInterest: accrue,
+            now,
+            foreverTech: {
+              year,
+              annualProfit,
+              alreadyThisYear: prev.book.foreverTechYear === year,
+              leaderTicker: ftLeader?.ticker ?? null,
+              leaderSector: ftLeader?.sector,
+            },
+          },
+        );
+
         const todayKeys = new Set(prev.signals.filter((s) => s.day === today).map((s) => s.key));
+        const seedEvent = result.events.find((e) => e.action === 'SEED_FOREVER_TECH');
+        const seededYear = seedEvent ? year : prev.book.foreverTechYear;
         const fresh: SignalItem[] = result.events
           .filter(isActionable)
           .filter((e) => !todayKeys.has(signalKey(e, today)))
@@ -721,7 +756,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             newTrades.push({
               id: `tr_${now.getTime()}_${newTrades.length}`,
               at: now.getTime(),
-              side: s.action.startsWith('BUY_') || s.action.startsWith('ACCUMULATE_') ? 'BUY' : 'SELL',
+              side: isBuyEvent(s) ? 'BUY' : 'SELL',
               ticker: s.ticker,
               track: s.track,
               amount: r.amount,
@@ -737,6 +772,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             trades: [...prev.book.trades, ...newTrades].slice(-200),
             lastAccrualDay: accrue ? today : prev.book.lastAccrualDay,
             navHistory: appendNav(prev.book.navHistory, live.portfolioValue(priceMap)),
+            foreverTechYear: seededYear,
           };
         } else {
           const interest = accrue
@@ -747,6 +783,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             cash: prev.book.cash + interest,
             lastAccrualDay: accrue ? today : prev.book.lastAccrualDay,
             navHistory: appendNav(prev.book.navHistory, sandbox.portfolioValue(priceMap)),
+            foreverTechYear: seededYear,
           };
         }
 
@@ -761,7 +798,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           at: now.getTime(),
           regime,
           vix: m.vix.price,
-          btcRule: sandbox.btcPolicy.getActionForYear(now.getFullYear()),
+          btcRule: sandbox.btcPolicy.getActionForDate(now),
           leader: sandbox.sectorTracker.currentLeader,
           runnerUp: sandbox.sectorTracker.runnerUp,
           sectorScores: { ...sandbox.sectorTracker.sectorScores },
@@ -769,6 +806,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           vaccinePool: [...sandbox.vaccineMgr.vaccineTickers].sort(),
           offline: m.offline,
           nav: sandbox.portfolioValue(priceMap),
+          foreverTech: {
+            year,
+            seeded: seededYear === year,
+            leader: ftLeader?.ticker ?? null,
+            sector: ftLeader?.sector ?? null,
+            annualProfit: round2(annualProfit),
+            amount: round2(Math.max(0, annualProfit) * cfg.foreverTechSeedRatio),
+          },
         };
 
         update((cur) => ({
@@ -844,7 +889,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const intent: OrderIntent = {
         broker: adapter.broker,
         ticker: signal.ticker,
-        side: signal.action.startsWith('BUY_') || signal.action.startsWith('ACCUMULATE_') ? 'BUY' : 'SELL',
+        side: isBuyEvent(signal) ? 'BUY' : 'SELL',
         notionalAmount: round2(notional),
         track: signal.track,
         reason: signal.action,
@@ -894,7 +939,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ? {
               id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               at: Date.now(),
-              side: signal.action.startsWith('BUY_') || signal.action.startsWith('ACCUMULATE_') ? 'BUY' : 'SELL',
+              side: isBuyEvent(signal) ? 'BUY' : 'SELL',
               ticker: signal.ticker,
               track: signal.track,
               amount: applied.amount,
@@ -985,6 +1030,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         navHistory: [{ t: Date.now(), v: p.book.startCash }],
         trades: [],
         lastAccrualDay: '',
+        foreverTechYear: 0,
       },
       signals: [],
       scan: null,
@@ -1293,12 +1339,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const longV = engine.trackValue('LONG_400X', prices);
     const bounceV = engine.trackValue('CRASH_BOUNCE', prices);
     const vaxV = engine.trackValue('PANDEMIC_VACCINE', prices);
+    const foreverV = engine.trackValue('FOREVER_TECH', prices);
     const parkingV = engine.trackValue('DEFENSE_PARKING', prices) + engine.cash;
     const total = Math.max(1, nav);
     return [
       { track: 'LONG_400X', value: longV, pct: (longV / total) * 100, capPct: state.tuning.longMaxPct * 100 },
       { track: 'CRASH_BOUNCE', value: bounceV, pct: (bounceV / total) * 100, capPct: state.tuning.bounceMaxPct * 100 },
       { track: 'PANDEMIC_VACCINE', value: vaxV, pct: (vaxV / total) * 100, capPct: state.tuning.vaccineMaxPct * 100 },
+      { track: 'FOREVER_TECH', value: foreverV, pct: (foreverV / total) * 100 },
       { track: 'DEFENSE_PARKING', value: parkingV, pct: (parkingV / total) * 100 },
     ];
   }, [engine, nav, prices, state.tuning]);
@@ -1320,7 +1368,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const btcPolicy = useMemo(() => new BitcoinCyclePolicy(), []);
   const nowYear = new Date().getFullYear();
-  const btcRule = btcPolicy.getActionForYear(nowYear);
+  const btcRule = btcPolicy.getActionForDate(new Date());
   const btcRow = useMemo(
     () => [0, 1, 2, 3].map((o) => ({ year: nowYear + o, action: btcPolicy.getActionForYear(nowYear + o) })),
     [btcPolicy, nowYear],

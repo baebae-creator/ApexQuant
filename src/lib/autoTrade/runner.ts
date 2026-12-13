@@ -10,6 +10,7 @@
 import {
   GuruPickTripleEngine,
   defaultStrategyConfig,
+  pickForeverTechLeader,
   type AssetClass,
   type BtcCycleAction,
   type EngineEvent,
@@ -19,7 +20,7 @@ import {
 } from '../../engine/tripleEngine';
 import { BY_TICKER } from '../../data/universe';
 import type { MarketData } from '../quotes';
-import { buildRecords, buildSnapshots, isActionable, quarterLabelOf, regimeOf, type RegimeInfo } from '../strategy';
+import { buildRecords, buildSnapshots, isActionable, isBuyEvent, quarterLabelOf, regimeOf, type RegimeInfo } from '../strategy';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
 
 export type BrokerProvider = 'alpaca_paper' | 'alpaca_live' | 'kis_paper' | 'kis_live';
@@ -64,6 +65,11 @@ export interface AutoTradeState {
   lastRunAt: string | null;
   createdAt: string;
   orders: OrderLog[];
+  /** 연초 NAV — 그 해 이익(영구 보유 2% 씨앗) 계산 기준. */
+  yearStartNav?: number;
+  yearStartYear?: number;
+  /** 신기술 주도주 영구 보유(2%)를 심은 해. */
+  foreverTechYear?: number;
 }
 
 export function emptyState(cashUsd: number, now = new Date()): AutoTradeState {
@@ -187,7 +193,7 @@ export interface PlanOptions {
 export function planOrders(events: EngineEvent[], prices: Record<string, number>, opts: PlanOptions): PlannedOrder[] {
   const actionable = events.filter(isActionable);
   const ranked = [...actionable].sort((a, b) => {
-    const rank = (e: EngineEvent) => (e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_') ? 1 : 0);
+    const rank = (e: EngineEvent) => (isBuyEvent(e) ? 1 : 0);
     return rank(a) - rank(b);
   });
   const planned: PlannedOrder[] = [];
@@ -196,7 +202,7 @@ export function planOrders(events: EngineEvent[], prices: Record<string, number>
   for (const e of ranked) {
     const price = Number(e.price ?? prices[e.ticker] ?? 0);
     if (!(price > 0)) continue;
-    const buying = e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_');
+    const buying = isBuyEvent(e);
     let notional = buying ? Number(e.amount ?? 0) : Number(e.shares ?? 0) * price;
     if (buying && opts.maxOrderUsd > 0) notional = Math.min(notional, opts.maxOrderUsd);
     if (buying) notional = Math.min(notional, cashLeft);
@@ -411,14 +417,32 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   const etDate = session.etDate;
   const year = Number(etDate.slice(0, 4));
 
+  const prices: Record<string, number> = {};
+  for (const s of snapshots) prices[s.ticker] = s.price;
+
+  // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 2%.
+  const yearStartNav =
+    state.yearStartYear === year && typeof state.yearStartNav === 'number'
+      ? state.yearStartNav
+      : engine.portfolioValue(prices);
+  const annualProfit = engine.portfolioValue(prices) - yearStartNav;
+  const ftLeader = pickForeverTechLeader(candidates);
+
   // TripleEngine step — 분기 말 성과보수(HWM)는 개인 계좌에서 의미가 없어 정산하지 않는다.
   const accrued = state.lastAccrualDay !== etDate;
   const step = engine.step(snapshots, year, quarterLabelOf(input.now), false, undefined, {
     accrueInterest: accrued,
+    now: input.now,
+    foreverTech: {
+      year,
+      annualProfit,
+      alreadyThisYear: state.foreverTechYear === year,
+      leaderTicker: ftLeader?.ticker ?? null,
+      leaderSector: ftLeader?.sector,
+    },
   });
+  const seedEvent = step.events.find((e) => e.action === 'SEED_FOREVER_TECH');
 
-  const prices: Record<string, number> = {};
-  for (const s of snapshots) prices[s.ticker] = s.price;
   const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
   const planned = planOrders(step.events, prices, {
     // DRY_RUN 은 엔진이 이미 현금·트랙 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
@@ -494,6 +518,9 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     slotRuns: pruneSlots({ ...state.slotRuns, [slotKey]: nowIso }, input.now),
     lastRunAt: nowIso,
     orders,
+    yearStartNav,
+    yearStartYear: year,
+    foreverTechYear: seedEvent ? year : state.foreverTechYear,
   };
 
   const report: RunReport = {
