@@ -14,6 +14,7 @@
  */
 
 export type AssetClass = 'EQUITY' | 'CRYPTO_BTC' | 'GOLD' | 'CASH_MMF';
+/** 마지막 `FOREVER_TECH` 는 2026-12-13 폐지된 영구 보유 트랙 — 저장된 옛 포지션 표시용으로만 남긴다. */
 export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING' | 'FOREVER_TECH';
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
@@ -70,6 +71,11 @@ export interface MarketSnapshot {
   yearsSinceLastPandemic: number;
   narrativeHypeSpike: boolean;
   marketOverheat: boolean;
+  // 버핏식 매도 판정용 — 라이브 스캔은 Yahoo 일봉에서 채운다(없으면 버핏 규칙은 작동하지 않는다).
+  /** 200일 단순이동평균. */
+  ma200?: number;
+  /** 최근 12개월 수익률(-0.2 = -20%). */
+  return12m?: number;
   // StagedBreakoutScaler 입력(라이브/테스트에서 채운다. 없으면 보수적 기본값)
   prevLow?: number;
   relStrength1m?: number;
@@ -90,8 +96,12 @@ export interface Position {
   entryPrice: number;
   stopLow: number;
   trancheStep: number;
-  /** 영구 보유(FOREVER_TECH) 씨앗을 심은 해 — 한 해에 한 번만 심는다. */
+  /** 영구 보유(FOREVER_TECH, 폐지) 씨앗을 심은 해 — 저장된 옛 포지션에만 남아 있다. */
   openedYear?: number;
+  /** 버핏 고평가 절반 익절을 이미 했는가 — 포지션당 한 번만 한다. */
+  trimmed?: boolean;
+  /** 진입 시각(ISO). 버핏 해자 붕괴 청산의 '1년 이상 보유' 판정에 쓴다. */
+  openedAt?: string;
 }
 
 export interface StrategyConfig {
@@ -155,7 +165,10 @@ export interface StrategyConfig {
   withdrawalOrder: ('CASH_MMF' | 'GOLD')[];
   /** 앱 적응값 — Python 의 `funded >= 10_000`(원) 을 USD 계좌에 맞게 바꾼 값. */
   minOrderNotional: number;
-  /** 신기술 주도주 영구 보유 — 그 해 이익의 25%를 씨앗으로 넣는다. */
+  /**
+   * 신기술 주도주 영구 보유 씨앗 비율 — 2026-12-13 사용자 결정으로 폐지(0).
+   * 0 이면 `seedForeverTech` 가 아무 것도 사지 않는다. 옛 저장값 호환용 필드다.
+   */
   foreverTechSeedRatio: number;
 }
 
@@ -215,8 +228,45 @@ export function defaultStrategyConfig(totalCapital = 100_000): StrategyConfig {
     bounceStopLossPct: -0.15,
     withdrawalOrder: ['CASH_MMF', 'GOLD'],
     minOrderNotional: 10,
-    foreverTechSeedRatio: 0.25,
+    foreverTechSeedRatio: 0,
   };
+}
+
+// =============================================================================
+// 1-1. 버핏식 매도 기준 — LONG_400X (2026-12-13 사용자 확정)
+// =============================================================================
+//
+// "각 기술주들 파는 타이밍도 기준이 필요할듯 워랜버핏이 매도를 결정할때랑 비슷한 기준으로"
+//  · ① +400%(5배) 전량 익절  — 기존 규칙 그대로(고평가가 아니라 가격 목표)
+//  · ② 극단적 고평가 절반 익절 — 수익 2배 이상 & 주가가 200일선의 1.8배 이상. 포지션당 한 번.
+//  · ③ 해자 붕괴 전량 청산 — 1년 이상 보유 & 원금 대비 -25% 이하 & 200일선의 0.85배 미만 &
+//       최근 12개월 수익률 -15% 미만(실적·성장 스토리가 꺾인 추락주: HPQ·NOK·BB·PTON·ZM).
+//
+// 1970~2026 · 2015~2026 백테스트(scratch/run_buffett_pinned2.py)에서 2015~2026 최대낙폭이
+// -33.39% → -27.38% 로 줄었다(S&P500 보유 -33.92%, 카드는 -33.7% 로 적는다).
+// 같은 데이터의 수익률은 1970~2026 +23.11% / -51.11%, 2015~2026 +41.86% / -27.38%.
+export const BUFFETT_EXIT_RULES = {
+  /** 절반 익절: 평가액이 원금의 이 배수 이상. */
+  halfTrimGainMultiple: 2.0,
+  /** 절반 익절: 주가가 200일선의 이 배수 이상. */
+  halfTrimMa200Multiple: 1.8,
+  /** 해자 붕괴 청산: 이 일수 이상 보유. */
+  moatHoldDays: 365,
+  /** 해자 붕괴 청산: 평가액이 원금의 이 비율 이하. */
+  moatLossFraction: 0.75,
+  /** 해자 붕괴 청산: 주가가 200일선의 이 배수 미만. */
+  moatMa200Multiple: 0.85,
+  /** 해자 붕괴 청산: 최근 12개월 수익률이 이 값 미만. */
+  moatReturn12mFloor: -0.15,
+} as const;
+
+/** 포지션 보유 일수 — `openedAt` 이 없으면 0(모르는 보유 기간으로 팔지 않는다). */
+export function heldDaysOf(pos: Position, at?: Date): number {
+  if (!pos.openedAt) return 0;
+  const opened = new Date(pos.openedAt).getTime();
+  if (!Number.isFinite(opened)) return 0;
+  const nowMs = at ? at.getTime() : Date.now();
+  return Math.max(0, (nowMs - opened) / 86_400_000);
 }
 
 // =============================================================================
@@ -334,14 +384,14 @@ export class BitcoinCyclePolicy {
 }
 
 // =============================================================================
-// 2-1. 신기술 주도주 영구 보유 (매년 그 해 이익의 25% → 신기술 섹터 1위)
+// 2-1. 신기술 주도주 영구 보유 — 폐지(2026-12-13)
 // =============================================================================
 //
-// 사용자 규칙(2026-12-13 추가, 2026-12-13 25%로 확정): "매년 신기술 섹터가 나오면 수익금의
-// 25%를 수익금 섹터 주도주에 넣고 가만히 계속 냅두기". 그래서 FOREVER_TECH 포지션은 손절·
-// +400% 익절·구조적 청산 대상이 아니다.
+// 사용자 결정(2026-12-13): "평생 안파는거를 빼자". 25% 영구 보유 씨앗은 더 심지 않고
+// (`foreverTechSeedRatio = 0`), 저장된 옛 FOREVER_TECH 포지션만 팔지 않은 채 화면에 남긴다.
+// 새 자금은 버핏식 매도 규칙이 붙은 LONG_400X 로만 들어간다.
 
-/** 신기술 섹터 — 이 중 그해 모멘텀 1위 종목을 영구 보유한다. */
+/** 신기술 섹터 — 폐지된 영구 보유 규칙이 쓰던 섹터 목록(고르기 함수만 남겨 둠). */
 export const EMERGING_TECH_SECTORS = [
   'AI_SOFTWARE',
   'SEMICONDUCTOR',
@@ -361,7 +411,7 @@ export interface ForeverTechSeedInput {
   leaderSector?: string;
 }
 
-/** 후보 중 신기술 섹터의 모멘텀 1위. 없으면 null(아무 종목이나 사지 않는다). */
+/** 후보 중 신기술 섹터의 모멘텀 1위. 없으면 null — 씨앗 심기는 폐지됐고 선택 로직만 남아 있다. */
 export function pickForeverTechLeader(
   candidates: {
     ticker: string;
@@ -855,6 +905,8 @@ export type ReasonCode =
   | 'BTC_SELL_EXIT'
   | 'BTC_STRICT_NO_HOLD'
   | 'TAKE_PROFIT_400X'
+  | 'BUFFETT_HALF_TRIM'
+  | 'BUFFETT_MOAT_EXIT'
   | 'BOUNCE_TAKE_PROFIT'
   | 'BOUNCE_STOP_LOSS'
   | 'VACCINE_8X'
@@ -1104,11 +1156,11 @@ export class GuruPickTripleEngine {
   }
 
   /**
-   * 신기술 주도주 영구 보유 씨앗 — 그 해 이익의 25%로 산다. 만든 뒤에는 손대지 않는다:
-   * managePositions 가 FOREVER_TECH 를 건너뛰므로 +400% 익절·손절·구조적 청산이 없다.
-   * 이익이 0 이하거나 올해 이미 심었으면 아무 것도 하지 않는다.
+   * 신기술 주도주 영구 보유 씨앗 — 2026-12-13 폐지. `foreverTechSeedRatio` 가 0 이하이면
+   * 어떤 경우에도 사지 않는다(옛 25% 규칙은 더 이상 작동하지 않는다).
    */
   seedForeverTech(input: ForeverTechSeedInput, prices: Record<string, number>): EngineEvent | null {
+    if (!(this.cfg.foreverTechSeedRatio > 0)) return null;
     if (input.alreadyThisYear || !input.leaderTicker) return null;
     if (!(input.annualProfit > 0)) return null;
     if (this.positions.some((p) => p.track === 'FOREVER_TECH' && p.openedYear === input.year)) return null;
@@ -1191,8 +1243,12 @@ export class GuruPickTripleEngine {
       }
 
       if (pos.track === 'LONG_400X') {
+        const value = pos.shares * snap.price;
+        const costBasis = pos.shares * pos.entryPrice;
+        const ma200 = snap.ma200 ?? 0;
         if (pnl >= this.cfg.longTakeProfitPct) {
-          this.cash += pos.shares * snap.price;
+          // ① +400%(5배) 전량 익절 — 이후 -50% 재진입 대기로 넘긴다.
+          this.cash += value;
           signals.push({
             track: pos.track,
             ticker: pos.ticker,
@@ -1205,6 +1261,58 @@ export class GuruPickTripleEngine {
             pnlPct: round2(pnl * 100),
             shares: pos.shares,
             price: snap.price,
+          });
+        } else if (
+          // ② 극단적 고평가 — 수익 2배 & 200일선 1.8배. 포지션당 한 번.
+          !pos.trimmed &&
+          ma200 > 0 &&
+          value >= costBasis * BUFFETT_EXIT_RULES.halfTrimGainMultiple &&
+          snap.price >= ma200 * BUFFETT_EXIT_RULES.halfTrimMa200Multiple
+        ) {
+          const sellShares = pos.shares * 0.5;
+          const proceeds = sellShares * snap.price;
+          this.cash += proceeds;
+          pos.shares -= sellShares;
+          pos.trimmed = true;
+          kept.push(pos);
+          signals.push({
+            track: pos.track,
+            ticker: pos.ticker,
+            action: 'BUFFETT_HALF_TRIM',
+            reasonCode: 'BUFFETT_HALF_TRIM',
+            reasonParams: {
+              pnlPct: round2(pnl * 100),
+              ma200PremiumPct: round2((snap.price / ma200 - 1) * 100),
+            },
+            pnlPct: round2(pnl * 100),
+            shares: sellShares,
+            price: snap.price,
+            amount: round2(proceeds),
+          });
+        } else if (
+          // ③ 해자 붕괴 — 1년 이상 보유 & 원금 -25% 이하 & 200일선 0.85배 미만 & 12개월 -15% 미만.
+          heldDaysOf(pos, at) >= BUFFETT_EXIT_RULES.moatHoldDays &&
+          value <= costBasis * BUFFETT_EXIT_RULES.moatLossFraction &&
+          ma200 > 0 &&
+          snap.price < ma200 * BUFFETT_EXIT_RULES.moatMa200Multiple &&
+          snap.return12m !== undefined &&
+          snap.return12m < BUFFETT_EXIT_RULES.moatReturn12mFloor
+        ) {
+          this.cash += value;
+          signals.push({
+            track: pos.track,
+            ticker: pos.ticker,
+            action: 'BUFFETT_MOAT_EXIT',
+            reasonCode: 'BUFFETT_MOAT_EXIT',
+            reasonParams: {
+              pnlPct: round2(pnl * 100),
+              heldDays: Math.round(heldDaysOf(pos, at)),
+              return12mPct: round2((snap.return12m ?? 0) * 100),
+            },
+            pnlPct: round2(pnl * 100),
+            shares: pos.shares,
+            price: snap.price,
+            amount: round2(value),
           });
         } else {
           kept.push(pos);
@@ -1348,6 +1456,8 @@ export class GuruPickTripleEngine {
             entryPrice: snap.price,
             stopLow: 0,
             trancheStep: 1,
+            trimmed: false,
+            openedAt: (at ?? new Date()).toISOString(),
           });
           signals.push({
             track: 'LONG_400X',
@@ -1535,6 +1645,8 @@ export class GuruPickTripleEngine {
         trancheStep: Number(signal.step ?? 1),
         openedYear:
           track === 'FOREVER_TECH' ? Number(signal.reasonParams?.year ?? new Date().getFullYear()) : undefined,
+        trimmed: track === 'LONG_400X' ? false : undefined,
+        openedAt: new Date().toISOString(),
       });
       return { applied: true, amount: funded };
     }
@@ -1543,6 +1655,7 @@ export class GuruPickTripleEngine {
       signal.action === 'BTC_CYCLE_FORCE_EXIT' ||
       signal.action === 'SELL_ALL' ||
       signal.action === 'TAKE_PROFIT_400X' ||
+      signal.action === 'BUFFETT_MOAT_EXIT' ||
       signal.action === 'EXIT_BOUNCE' ||
       signal.action === 'TAKE_PROFIT_8X' ||
       signal.action === 'STOP_LOSS_VACCINE'
@@ -1557,6 +1670,23 @@ export class GuruPickTripleEngine {
         this.cash += pos.shares * price;
       }
       this.positions = this.positions.filter((p) => !match.includes(p));
+      return { applied: true, amount: proceeds };
+    }
+
+    // 버핏 절반 익절 — LONG_400X 포지션의 절반만 팔고 `trimmed` 를 남긴다.
+    if (signal.action === 'BUFFETT_HALF_TRIM') {
+      const match = this.positions.filter(
+        (p) => p.ticker === signal.ticker && p.track === signal.track && !p.trimmed,
+      );
+      if (!match.length) return { applied: false, amount: 0 };
+      let proceeds = 0;
+      for (const pos of match) {
+        const sellShares = pos.shares * 0.5;
+        proceeds += sellShares * price;
+        this.cash += sellShares * price;
+        pos.shares -= sellShares;
+        pos.trimmed = true;
+      }
       return { applied: true, amount: proceeds };
     }
 

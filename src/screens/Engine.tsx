@@ -36,7 +36,6 @@ export function EngineScreen() {
     btcRow,
     btcRule,
     openDetail,
-    positionRows,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -162,72 +161,35 @@ export function EngineScreen() {
         <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 10 }]}>{t('engine.btcPolicyBody')}</Text>
       </Card>
 
-      {/* 신기술 주도주 영구 보유 — 매년 그 해 이익의 25% */}
+      {/* 버핏식 매도 — 영구 보유 폐지 후 LONG_400X 를 언제 파는가 */}
       <Card style={{ marginTop: 12 }} pad={15}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }}>
-            <Icon name="layers" size={15} color={C.greenBright} />
+            <Icon name="shield" size={15} color={C.greenBright} />
             <Text style={[T.micro]} numberOfLines={1}>
-              {t('engine.foreverTech').toUpperCase()}
+              {t('engine.buffettExits').toUpperCase()}
             </Text>
           </View>
-          <Pill label={t('engine.foreverTechPct')} tone="green" size="xs" />
+          <Pill label={t('engine.buffettPill')} tone="green" size="xs" />
         </View>
-        <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 9 }]}>{t('engine.foreverTechBody')}</Text>
-        {info?.foreverTech ? (
-          <View style={{ marginTop: 11, gap: 7 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechLeader')}</Text>
-              <Text style={[T.bodySm, { color: C.text, fontWeight: '700' }]} numberOfLines={1}>
-                {info.foreverTech.leader
-                  ? `${info.foreverTech.leader} · ${sectorLabel(info.foreverTech.sector ?? '')}`
-                  : t('engine.foreverTechNone')}
-              </Text>
+        <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 9 }]}>{t('engine.buffettBody')}</Text>
+        <View style={{ marginTop: 11, gap: 8 }}>
+          {(['buffettRule1', 'buffettRule2', 'buffettRule3'] as const).map((k, i) => (
+            <View key={k} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+              <View style={styles.ruleNum}>
+                <Text style={[T.numSm, { fontSize: 10, color: C.greenBright }]}>{i + 1}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[T.bodySm, { fontSize: 11.5, color: C.text, fontWeight: '700' }]} numberOfLines={1}>
+                  {t(`engine.${k}Title`)}
+                </Text>
+                <Text style={[T.meta, { fontSize: 10, lineHeight: 14, marginTop: 1.5 }]} numberOfLines={2}>
+                  {t(`engine.${k}Body`)}
+                </Text>
+              </View>
             </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechProfit')}</Text>
-              <Text style={[T.numSm, { fontSize: 12.5, color: info.foreverTech.annualProfit > 0 ? C.greenBright : C.textSub }]}>
-                {fmtMoney(info.foreverTech.annualProfit, state.currency)}
-              </Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={[T.meta, { fontSize: 10.5, flex: 1 }]}>{t('engine.foreverTechSeed')}</Text>
-              <Text style={[T.numSm, { fontSize: 12.5 }]}>{fmtMoney(info.foreverTech.amount, state.currency)}</Text>
-            </View>
-            <Pill
-              label={
-                info.foreverTech.seeded
-                  ? t('engine.foreverTechDone', { year: info.foreverTech.year, ticker: info.foreverTech.leader ?? '—' })
-                  : t('engine.foreverTechWait')
-              }
-              tone={info.foreverTech.seeded ? 'green' : info.foreverTech.leader ? 'amber' : 'neutral'}
-              size="xs"
-            />
-          </View>
-        ) : (
-          <Text style={[T.meta, { fontSize: 10.5, marginTop: 9 }]}>{t('engine.foreverTechScanFirst')}</Text>
-        )}
-        {positionRows.filter((r) => r.position.track === 'FOREVER_TECH').length ? (
-          <View style={{ marginTop: 11 }}>
-            <Divider style={{ marginBottom: 9 }} />
-            {positionRows
-              .filter((r) => r.position.track === 'FOREVER_TECH')
-              .map((r) => (
-                <View key={r.position.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <Text style={[T.h3, { fontSize: 13, width: 62 }]} numberOfLines={1}>
-                    {r.position.ticker}
-                  </Text>
-                  <Text style={[T.meta, { fontSize: 10, flex: 1 }]} numberOfLines={1}>
-                    {t('engine.foreverTechHold')}
-                  </Text>
-                  <Text style={[T.numSm, { fontSize: 12 }]}>{fmtMoney(r.value, state.currency)}</Text>
-                  <Text style={[T.meta, { fontSize: 10, width: 56, textAlign: 'right', color: r.pnlPct >= 0 ? C.greenBright : C.redBright }]}>
-                    {fmtPct(r.pnlPct)}
-                  </Text>
-                </View>
-              ))}
-          </View>
-        ) : null}
+          ))}
+        </View>
       </Card>
 
       {/* 시그널 */}
@@ -535,6 +497,17 @@ function hhmmss(ts: number): string {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.bg },
+  ruleNum: {
+    width: 17,
+    height: 17,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: C.greenLine,
+    backgroundColor: C.greenBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

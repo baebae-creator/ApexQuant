@@ -10,7 +10,6 @@
 import {
   GuruPickTripleEngine,
   defaultStrategyConfig,
-  pickForeverTechLeader,
   type AssetClass,
   type BtcCycleAction,
   type EngineEvent,
@@ -65,10 +64,10 @@ export interface AutoTradeState {
   lastRunAt: string | null;
   createdAt: string;
   orders: OrderLog[];
-  /** 연초 NAV — 그 해 이익(영구 보유 25% 씨앗) 계산 기준. */
+  /** 연초 NAV — 자동매매 상태 기록용. */
   yearStartNav?: number;
   yearStartYear?: number;
-  /** 신기술 주도주 영구 보유(25%)를 심은 해. */
+  /** 폐지된 영구 보유(25%) 트랙을 심은 해 — 옛 상태 호환용. */
   foreverTechYear?: number;
 }
 
@@ -420,28 +419,19 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   const prices: Record<string, number> = {};
   for (const s of snapshots) prices[s.ticker] = s.price;
 
-  // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 25%.
+  // 버핏식 매도(5배 익절 · 고평가 절반 · 해자 붕괴)는 엔진이 끝마다 판정한다.
+  // 2026-12-13 영구 보유 씨앗은 폐지 — cfg.foreverTechSeedRatio = 0 이라 사지 않는다.
   const yearStartNav =
     state.yearStartYear === year && typeof state.yearStartNav === 'number'
       ? state.yearStartNav
       : engine.portfolioValue(prices);
-  const annualProfit = engine.portfolioValue(prices) - yearStartNav;
-  const ftLeader = pickForeverTechLeader(candidates);
 
   // TripleEngine step — 분기 말 성과보수(HWM)는 개인 계좌에서 의미가 없어 정산하지 않는다.
   const accrued = state.lastAccrualDay !== etDate;
   const step = engine.step(snapshots, year, quarterLabelOf(input.now), false, undefined, {
     accrueInterest: accrued,
     now: input.now,
-    foreverTech: {
-      year,
-      annualProfit,
-      alreadyThisYear: state.foreverTechYear === year,
-      leaderTicker: ftLeader?.ticker ?? null,
-      leaderSector: ftLeader?.sector,
-    },
   });
-  const seedEvent = step.events.find((e) => e.action === 'SEED_FOREVER_TECH');
 
   const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
   const planned = planOrders(step.events, prices, {
@@ -520,7 +510,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     orders,
     yearStartNav,
     yearStartYear: year,
-    foreverTechYear: seedEvent ? year : state.foreverTechYear,
+    foreverTechYear: state.foreverTechYear,
   };
 
   const report: RunReport = {

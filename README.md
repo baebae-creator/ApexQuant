@@ -152,23 +152,28 @@ Do not wire it into `step()` / scans without a new backtest that beats the prove
 
 ### Backtest (verified)
 
-App card data — **3중 엔진 + BTC 4년 주기 + 신기술 25% 영구 보유** (2026-12-13,
-`scripts/backtest/triple_btc_forever_1970.py`; same rules as `src/engine/tripleEngine.ts`),
+App card data — **3중 엔진 + BTC 4년 주기 + 버핏 매도(영구 보유 폐지)** (2026-12-13,
+`scratch/run_buffett_pinned2.py`; same rules as `src/engine/tripleEngine.ts`),
 $100,000 start, 0.25% equity / 0.05% crypto fees, MMF 3.5%/yr, pre-tax:
 
 | Period | CAGR | Max drawdown | S&P 500 hold | Final |
 |---|---|---|---|---|
-| 1970–2026 (57 yrs) | **21.97%** | −51.55% | +9.04% (−55.19%) | $8,156,168,535 |
-| 2015–2026 (11 yrs) | **62.06%** | −43.18% | +12.70% (−33.72%) | $31,860,153 |
+| 1970–2026 (57 yrs) | **23.11%** | −51.11% | +9.04% (−55.19%) | $13,823,737,878 |
+| 2015–2026 (11 yrs) | **41.86%** | −27.38% | +12.70% (−33.72%) | $6,498,676 |
 
-The seed ratio was raised from 2% to 25% on 2026-12-13 after a 2/10/25/50% sweep: the same run
-at 2% gave 23.34% / −46.00% (1970–2026) and 45.96% / −40.70% (2015–2026), at 50% the long-run
-CAGR fell to 17.73% and the recent MDD widened to −61.26% because too much cash is locked up
-for crash buying. Annual returns 2015–2026 at 25%: +7.2, +38.8, +673.1, −4.2, +33.7, +158.1,
-+60.8, −29.3, +100.9, +151.9, +48.8, −2.1 (%). These are the numbers rendered in the Engine
-tab's backtest card (`src/data/backtest.ts`, guarded by `test/backtestCard.test.ts`). Note that
-at 25% the forever bucket ends up at ~90% of NAV over 2015–2026, so the book's swings follow the
-tech leaders (±150% years) — that is the trade-off the user chose.
+The user removed the never-sell bucket on 2026-12-13 (“평생 안파는거를 빼자”) and asked for
+Buffett-style exits on the 5x Long track: +400% full take-profit, a one-time 50% trim once a
+position is up 2× and above 1.8× its 200-day average, and a full exit after a year or more when
+it is 25% below cost, under 0.85× the 200-day and down more than 15% over 12 months (tested with
+crashed former leaders HPQ · NOK · BB · PTON · ZM). Same data, 5x take-profit only: 2015–2026
+41.98% / −33.39% — the Buffett exits cut the 11-year MDD to −27.38%, below the S&P 500 hold.
+Annual returns 2015–2026: +29.0, +48.3, +537.3, −5.9, +47.8, +86.2, +20.3, −12.2, +24.3, +16.0,
++14.2, +18.3 (%). These are the numbers rendered in the Engine tab’s backtest card
+(`src/data/backtest.ts`, guarded by `test/backtestCard.test.ts`).
+
+Yahoo adjusted-price pulls drift slightly between runs; the sim is chaotic, so two pulls can
+differ by 1–2pp of CAGR. The numbers above come from one pinned snapshot saved at
+`scratch/buffett_prices2.pkl` — recompute from that frame if you need to reproduce them.
 
 Earlier run from the in-repo simulator (`scripts/backtest/run.ts`, 1억 원 start, after tax):
 2015–2026 **30.87%** / −31.32% (44 long entries / 31 exits, 5W·4L bounce), 1970–2026

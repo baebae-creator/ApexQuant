@@ -68,6 +68,9 @@ export function buildSnapshots(
       prevHigh: q?.prevHigh ?? price,
       recentLow: q?.recentLow ?? price * 0.9,
       ma20: q?.ma20 ?? price,
+      // 버핏식 매도 판정용 — Yahoo 일봉의 200일선과 12개월 수익률.
+      ma200: q?.ma200,
+      return12m: q?.ret12m,
       rsi14: q?.rsi14 ?? 50,
       peakPrice1y: q?.peak1y ?? price * 1.2,
       fairValue: (q?.ma200 ?? price) * 1.08,
@@ -86,6 +89,8 @@ const ACTIONABLE = [
   'BUY_LONG_400X',
   'BUY_CRASH_BOUNCE',
   'TAKE_PROFIT_400X',
+  'BUFFETT_HALF_TRIM',
+  'BUFFETT_MOAT_EXIT',
   'EXIT_BOUNCE',
   'TAKE_PROFIT_8X',
   'STOP_LOSS_VACCINE',
@@ -112,6 +117,8 @@ export function signalTitleKey(action: string): string {
   if (action === 'BUY_CRASH_BOUNCE') return 'signal.buyBounce';
   if (action.startsWith('ACCUMULATE_VACCINE_')) return 'signal.vaccineAccum';
   if (action === 'TAKE_PROFIT_400X') return 'signal.takeProfit400x';
+  if (action === 'BUFFETT_HALF_TRIM') return 'signal.buffettHalfTrim';
+  if (action === 'BUFFETT_MOAT_EXIT') return 'signal.buffettMoatExit';
   if (action === 'EXIT_BOUNCE') return 'signal.exitBounce';
   if (action === 'TAKE_PROFIT_8X') return 'signal.takeProfit8x';
   if (action === 'STOP_LOSS_VACCINE') return 'signal.stopLossVaccine';

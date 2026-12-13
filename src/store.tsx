@@ -21,7 +21,6 @@ import {
   BitcoinCyclePolicy,
   GuruPickTripleEngine,
   defaultStrategyConfig,
-  pickForeverTechLeader,
   type BtcCycleAction,
   type EngineEvent,
   type Position,
@@ -108,7 +107,7 @@ export interface Book {
   navHistory: NavPoint[];
   trades: TradeRecord[];
   lastAccrualDay: string;
-  /** 신기술 주도주 영구 보유(25% 씨앗)를 심은 해 — 한 해에 한 번만. */
+  /** 폐지된 영구 보유 트랙(옛 저장값) — 새 씨앗은 심지 않는다. */
   foreverTechYear?: number;
 }
 
@@ -145,15 +144,6 @@ export interface ScanInfo {
   vaccinePool: string[];
   offline: boolean;
   nav: number;
-  /** 신기술 주도주 영구 보유 — 올해 이익의 25% 씨앗 상태. */
-  foreverTech?: {
-    year: number;
-    seeded: boolean;
-    leader: string | null;
-    sector: string | null;
-    annualProfit: number;
-    amount: number;
-  } | null;
 }
 
 export interface BrokerState {
@@ -295,6 +285,8 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
             stopLow: Number(p.stopLow) || 0,
             trancheStep: Number(p.trancheStep) || 1,
             openedYear: Number.isFinite(Number(p.openedYear)) ? Number(p.openedYear) : undefined,
+            trimmed: p.trimmed === true ? true : undefined,
+            openedAt: typeof p.openedAt === 'string' ? p.openedAt : undefined,
           }))
         : [],
       navHistory: Array.isArray(book.navHistory) && book.navHistory.length ? book.navHistory.slice(-200) : base.book.navHistory,
@@ -689,13 +681,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const priceMap: Record<string, number> = {};
         for (const s of snapshots) priceMap[s.ticker] = s.price;
 
-        // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 25%를 신기술 섹터 1위에 넣는다.
+        // 버핏식 매도(5배 익절 · 고평가 절반 · 해자 붕괴)는 엔진이 끝마다 판정한다.
+        // 2026-12-13 영구 보유 씨앗은 폐지 — 엔진 설정(foreverTechSeedRatio = 0)이 막는다.
         const year = now.getFullYear();
-        const jan1 = new Date(year, 0, 1).getTime();
-        const priorNav = [...prev.book.navHistory].reverse().find((p) => p.t < jan1);
-        const yearStartNav = priorNav?.v ?? prev.book.startCash;
-        const annualProfit = sandbox.portfolioValue(priceMap) - yearStartNav;
-        const ftLeader = pickForeverTechLeader(candidates);
         const result = sandbox.step(
           snapshots,
           year,
@@ -705,19 +693,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           {
             accrueInterest: accrue,
             now,
-            foreverTech: {
-              year,
-              annualProfit,
-              alreadyThisYear: prev.book.foreverTechYear === year,
-              leaderTicker: ftLeader?.ticker ?? null,
-              leaderSector: ftLeader?.sector,
-            },
           },
         );
 
         const todayKeys = new Set(prev.signals.filter((s) => s.day === today).map((s) => s.key));
-        const seedEvent = result.events.find((e) => e.action === 'SEED_FOREVER_TECH');
-        const seededYear = seedEvent ? year : prev.book.foreverTechYear;
         const fresh: SignalItem[] = result.events
           .filter(isActionable)
           .filter((e) => !todayKeys.has(signalKey(e, today)))
@@ -772,7 +751,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             trades: [...prev.book.trades, ...newTrades].slice(-200),
             lastAccrualDay: accrue ? today : prev.book.lastAccrualDay,
             navHistory: appendNav(prev.book.navHistory, live.portfolioValue(priceMap)),
-            foreverTechYear: seededYear,
           };
         } else {
           const interest = accrue
@@ -783,7 +761,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             cash: prev.book.cash + interest,
             lastAccrualDay: accrue ? today : prev.book.lastAccrualDay,
             navHistory: appendNav(prev.book.navHistory, sandbox.portfolioValue(priceMap)),
-            foreverTechYear: seededYear,
           };
         }
 
@@ -806,14 +783,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           vaccinePool: [...sandbox.vaccineMgr.vaccineTickers].sort(),
           offline: m.offline,
           nav: sandbox.portfolioValue(priceMap),
-          foreverTech: {
-            year,
-            seeded: seededYear === year,
-            leader: ftLeader?.ticker ?? null,
-            sector: ftLeader?.sector ?? null,
-            annualProfit: round2(annualProfit),
-            amount: round2(Math.max(0, annualProfit) * cfg.foreverTechSeedRatio),
-          },
         };
 
         update((cur) => ({
@@ -1339,14 +1308,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const longV = engine.trackValue('LONG_400X', prices);
     const bounceV = engine.trackValue('CRASH_BOUNCE', prices);
     const vaxV = engine.trackValue('PANDEMIC_VACCINE', prices);
-    const foreverV = engine.trackValue('FOREVER_TECH', prices);
+    const legacyForeverV = engine.trackValue('FOREVER_TECH', prices);
     const parkingV = engine.trackValue('DEFENSE_PARKING', prices) + engine.cash;
     const total = Math.max(1, nav);
     return [
       { track: 'LONG_400X', value: longV, pct: (longV / total) * 100, capPct: state.tuning.longMaxPct * 100 },
       { track: 'CRASH_BOUNCE', value: bounceV, pct: (bounceV / total) * 100, capPct: state.tuning.bounceMaxPct * 100 },
       { track: 'PANDEMIC_VACCINE', value: vaxV, pct: (vaxV / total) * 100, capPct: state.tuning.vaccineMaxPct * 100 },
-      { track: 'FOREVER_TECH', value: foreverV, pct: (foreverV / total) * 100 },
+      // 폐지된 영구 보유 트랙 — 옛 저장 포지션이 남아 있을 때만 주식 비중에 포함한다.
+      ...(legacyForeverV > 0 ? [{ track: 'FOREVER_TECH', value: legacyForeverV, pct: (legacyForeverV / total) * 100 }] : []),
       { track: 'DEFENSE_PARKING', value: parkingV, pct: (parkingV / total) * 100 },
     ];
   }, [engine, nav, prices, state.tuning]);
