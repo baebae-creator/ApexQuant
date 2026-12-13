@@ -71,10 +71,10 @@ test('과잉하락 지수: 매출은 늘었는데 주가가 반토막 → 높은
   assert.equal(bad.ok, false);
 });
 
-test('비트코인: 하락한 해 다음 1월에 사고 반감기에 판다(리플 기본 꺼짐)', () => {
-  const dates = calendar('2015-01-01', '2016-12-31');
+test('비트코인: 하락한 해 다음 1월에 사고 4년 주기 마지막 해 연말에 판다(리플 기본 꺼짐)', () => {
+  const dates = calendar('2015-01-01', '2018-06-30');
   const spy = bars(dates, () => 100);
-  const all = calendar('2014-06-01', '2016-12-31');
+  const all = calendar('2014-06-01', '2018-06-30');
   const btc = bars(all, (_, d) => (d < '2016-01-01' ? 200 : 400));
   const xrp = bars(all, () => 1);
   const r = simulateAllIn(
@@ -82,7 +82,8 @@ test('비트코인: 하락한 해 다음 1월에 사고 반감기에 판다(리�
     { ...ALLIN_DEFAULTS, start: '2015-01-02', stockFee: 0, stockSlip: 0, cryptoFee: 0, cryptoSlip: 0, pandemics: [] },
   );
   assert.ok(r.log.some((l) => /^2015-01-0\d 매수 BTC/.test(l)), r.log.join('\n'));
-  assert.ok(r.log.some((l) => /^2016-07-1\d 매도 BTC 반감기/.test(l)), r.log.join('\n'));
+  assert.ok(r.log.some((l) => /^2017-12-2\d 매도 BTC 4년 주기/.test(l)), r.log.join('\n'));
+  assert.ok(!r.log.some((l) => /^2016-07.*매도 BTC/.test(l)), '반감기에는 팔지 않는다');
   assert.equal(r.sleeves.XRP.buys, 0);
   assert.ok(Math.abs(r.finalPreTax / 100_000 - 1.2) < 0.01, `${r.finalPreTax}`); // 20% 를 넣고 2배
 });

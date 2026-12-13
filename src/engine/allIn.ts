@@ -6,7 +6,8 @@
  *  · 주식 매집: 과잉하락 지수 통과 + 1년 고점 대비 -50/-60/-70% 에서 3번 매집,
  *    한 종목 최대 자금의 25%. 평균가의 5배(+400%)면 전부 매도 → 다시 50% 떨어질 때까지 대기.
  *  · 비트코인(자금 20%): 하락한 해(2018·2022·2026…)가 끝나면 다음 해 1월에 한 번에 매수
- *    → 다음 반감기에 매도. (-65% 매수 규칙은 2026-12-13 시험 결과 더 나빠 되돌림)
+ *    → 4년 주기의 마지막(하락한 해 직전 해 = 2017·2021·2025·2029…) 12월 20일 이후 매도.
+ *    (btcSellAt='halving' 이면 반감기에 매도. -65% 매수 규칙은 시험 결과 더 나빠 되돌림)
  *  · 팬데믹: 선언 다음 거래일, SPY 에 쉬던 돈 전부를 백신 바스켓에 균등 매수 → +1000% 면 매도.
  *  · 리플: 기본 꺼짐(xrpEnabled). 켜면 반감기 매도 뒤 비트코인 30% 조정에 매수 → +300% 매도.
  *    2026-12-13 시험에서 2018년 매수분이 4배에 못 가 계속 묶여 손실이라 뺐다.
@@ -28,6 +29,7 @@ export interface AllInRules {
   requireFundamentals: boolean;
   btcShare: number;
   btcDownYears: number[];
+  btcSellAt: 'cycleEnd' | 'halving';
   halvings: string[];
   xrpEnabled: boolean;
   xrpTrigger: number;
@@ -47,6 +49,7 @@ export const ALLIN_RULES: AllInRules = {
   requireFundamentals: true,
   btcShare: 0.2,
   btcDownYears: [2014, 2018, 2022, 2026, 2030, 2034],
+  btcSellAt: 'cycleEnd',
   halvings: ['2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15', '2032-04-15'],
   xrpEnabled: false,
   xrpTrigger: 0.3,
@@ -200,14 +203,23 @@ export function decideAllIn(holdings: AllInHolding[], memory: AllInMemory, v: Da
     });
   }
 
-  // 2) 비트코인: 하락한 해 다음 1월 매수 → 다음 반감기 매도
+  // 2) 비트코인: 하락한 해 다음 1월 매수 → 4년 주기 마지막 해 연말(또는 반감기) 매도
   if (v.btc) {
     mem.btcAth = Math.max(mem.btcAth, v.btc.high);
     const h = held('BTC', 'BTC');
     if (h && mem.btcBoughtAt) {
-      const next = rules.halvings.find((x) => x > mem.btcBoughtAt!);
-      if (next && v.date >= next) {
-        orders.push({ side: 'SELL', ticker: 'BTC', sleeve: 'BTC', reason: `반감기(${next})` });
+      let sellAt: string | undefined;
+      let why = '';
+      if (rules.btcSellAt === 'halving') {
+        sellAt = rules.halvings.find((x) => x > mem.btcBoughtAt!);
+        why = `반감기(${sellAt})`;
+      } else {
+        const lastYear = rules.btcDownYears.find((y) => `${y}-01-01` > mem.btcBoughtAt!);
+        if (lastYear) sellAt = `${lastYear - 1}-12-20`;
+        why = `4년 주기 마지막 해(${lastYear ? lastYear - 1 : '-'}) 연말`;
+      }
+      if (sellAt && v.date >= sellAt) {
+        orders.push({ side: 'SELL', ticker: 'BTC', sleeve: 'BTC', reason: why });
         mem.btcArmed = true;
         mem.btcBoughtAt = null;
         if (rules.xrpEnabled) mem.xrpWatchPeak = v.btc.high;

@@ -198,7 +198,7 @@ function doAllIn() {
     { key: 'full-infra', label: 'A 전체 전략 · 2015년 당시 인프라주', data: infra, opt: {} },
     { key: 'full-app', label: 'B 전체 전략 · 앱 종목(결과 알고 고름)', data: app, opt: {} },
     { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { btcShare: 0, pandemics: [] } },
-    { key: 'full-xrp', label: 'E 전체 전략 + 리플(30% 조정 매수·4배 매도)', data: infra, opt: { xrpEnabled: true } },
+    { key: 'full-halving', label: 'E 전체 전략 · 비트코인 반감기에 매도', data: infra, opt: { btcSellAt: 'halving' } },
     { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { btcShare: 0, pandemics: [], requireFundamentals: false } },
   ];
   const wins = [
