@@ -15,7 +15,7 @@
 
 export type AssetClass = 'EQUITY' | 'CRYPTO_BTC' | 'GOLD' | 'CASH_MMF';
 /** 마지막 `FOREVER_TECH` 는 2026-12-13 폐지된 영구 보유 트랙 — 저장된 옛 포지션 표시용으로만 남긴다. */
-export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING' | 'FOREVER_TECH';
+export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING' | 'FOREVER_TECH' | 'BTC_CYCLE';
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
 export type BtcCycleAction = 'HOLD' | 'SELL_EXIT' | 'STRICT_NO_HOLD';
@@ -903,6 +903,7 @@ export type ReasonCode =
   | 'NO_REBOUND'
   | 'BOUNCE_PASS'
   | 'BTC_SELL_EXIT'
+  | 'BTC_CYCLE_BUY'
   | 'BTC_STRICT_NO_HOLD'
   | 'TAKE_PROFIT_400X'
   | 'BUFFETT_HALF_TRIM'
@@ -1393,6 +1394,43 @@ export class GuruPickTripleEngine {
     const btcSleeve = this.btcPolicy.isBtc(snap.ticker, snap.assetClass);
     const btcRoom = btcSleeve ? Math.max(0, portVal * this.btcPolicy.maxAllocRatio - this.btcSleeveValue(prices)) : Number.POSITIVE_INFINITY;
 
+    // [비트코인 4년 주기] 하락한 해 다음 1월 — 자금 20% 한도까지 한 번에 매수.
+    // 매도는 managePositions 의 주기 강제 청산(마지막 해 12월 20일 이후)만 적용된다(익절·손절 없음).
+    if (btcSleeve && at !== undefined && this.cfg.btcCycleGateEnabled) {
+      const d = ymd(at);
+      const holding = this.positions.some((p) => p.track === 'BTC_CYCLE');
+      if (this.btcPolicy.isBuyMonth(d.year, d.month) && !holding && btcRoom >= this.cfg.minOrderNotional) {
+        const fundingLogs: FundingLine[] = [];
+        const funded = this.drawCashAndGold(btcRoom, prices, true, fundingLogs);
+        if (funded >= this.cfg.minOrderNotional) {
+          this.positions.push({
+            id: nextPositionId(),
+            track: 'BTC_CYCLE',
+            ticker: snap.ticker,
+            assetClass: snap.assetClass,
+            sector: snap.sector,
+            shares: funded / snap.price,
+            entryPrice: snap.price,
+            stopLow: 0,
+            trancheStep: 1,
+            openedAt: new Date(at).toISOString(),
+          });
+          signals.push({
+            track: 'BTC_CYCLE',
+            ticker: snap.ticker,
+            action: 'BUY_BTC_CYCLE',
+            amount: Math.round(funded),
+            shares: funded / snap.price,
+            price: snap.price,
+            reasonCode: 'BTC_CYCLE_BUY',
+            reasonParams: { year: d.year - 1 },
+            funding: fundingLogs,
+          });
+        }
+        return signals;
+      }
+    }
+
     // [트랙 3] 팬데믹 백신 15% 한도 선행 분할 누적 (8배 = +700% 익절)
     if (this.canPreAccumulateVaccine(snap)) {
       const maxAmt = portVal * this.cfg.pandemicMaxAllocRatio;
@@ -1623,7 +1661,8 @@ export class GuruPickTripleEngine {
         track !== 'LONG_400X' &&
         track !== 'CRASH_BOUNCE' &&
         track !== 'PANDEMIC_VACCINE' &&
-        track !== 'FOREVER_TECH'
+        track !== 'FOREVER_TECH' &&
+        track !== 'BTC_CYCLE'
       ) {
         return { applied: false, amount: 0 };
       }

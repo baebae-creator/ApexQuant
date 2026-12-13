@@ -128,7 +128,8 @@ test('엔진: 비트코인 슬리브는 자금의 20%까지만 산다', () => {
   const s = snap({ ticker: 'IBIT', assetClass: 'CRYPTO_BTC', sector: 'CRYPTO', price: 50, fairValue: 100, peakPrice1y: 120 });
 
   const first = engine.evaluateEntries(s, { IBIT: 50 }, 2023, new Date('2023-01-10T14:00:00Z'));
-  const buy = first.find((e) => e.action === 'BUY_LONG_400X');
+  // 1월 매수 창의 BTC 매수는 전용 주기 트랙(BUY_BTC_CYCLE)으로 나간다
+  const buy = first.find((e) => e.action === 'BUY_BTC_CYCLE');
   assert.ok(buy, '1월 매수 창에서는 산다');
   assert.ok(Number(buy!.amount) <= 20_000 + 1e-6, `20% 한도 ${buy!.amount}`);
 
@@ -138,7 +139,7 @@ test('엔진: 비트코인 슬리브는 자금의 20%까지만 산다', () => {
   full.cash = 75_000;
   full.positions = [btcPos({ shares: 500 })];
   const second = full.evaluateEntries(s, { IBIT: 50 }, 2023, new Date('2023-01-10T14:00:00Z'));
-  assert.equal(second.some((e) => e.action === 'BUY_LONG_400X'), false);
+  assert.equal(second.some((e) => e.action.startsWith('BUY_')), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -165,4 +166,30 @@ test('영구 보유 폐지: 씨앗 비율 0 — 이익이 있어도 FOREVER_TECH
   assert.equal(seed, null);
   assert.equal(engine.positions.length, 0);
   assert.equal(engine.cash, 100_000);
+});
+
+// ---------------------------------------------------------------------------
+// ③ 비트코인 4년 주기 전용 매수(BUY_BTC_CYCLE) — 백테스트 스크립트와 같은 규칙을 앱 엔진에서도
+// ---------------------------------------------------------------------------
+test('하락한 해 다음 1월: 자금 20% 로 BTC 를 한 번에 산다(다른 진입 조건 없이)', () => {
+  const e = new GuruPickTripleEngine(cfg());
+  e.universeMgr.activeTickers.add('IBIT');
+  const s = snap({ ticker: 'IBIT', assetClass: 'CRYPTO_BTC', sector: 'CRYPTO', price: 50, peakPrice1y: 50, fairValue: 40 });
+  const r = e.step([s], 2019, '2019-Q1', false, undefined, { now: new Date('2019-01-03T20:00:00Z') });
+  const buy = r.events.find((x) => x.action === 'BUY_BTC_CYCLE');
+  assert.ok(buy, JSON.stringify(r.events.map((x) => x.action)));
+  assert.ok(Math.abs((buy!.amount ?? 0) - 20_000) < 50, String(buy!.amount));
+  // 같은 달 다음 날 또 사지 않는다
+  const r2 = e.step([s], 2019, '2019-Q1', false, undefined, { now: new Date('2019-01-04T20:00:00Z') });
+  assert.equal(r2.events.filter((x) => x.action === 'BUY_BTC_CYCLE').length, 0);
+});
+
+test('BTC 주기 포지션은 +400% 가 넘어도 팔지 않고, 주기 마지막 해 12월 20일 이후에만 판다', () => {
+  const e = new GuruPickTripleEngine(cfg());
+  e.positions.push(btcPos({ track: 'BTC_CYCLE', entryPrice: 10, openedAt: '2019-01-03T20:00:00.000Z' }));
+  const s = snap({ ticker: 'IBIT', assetClass: 'CRYPTO_BTC', sector: 'CRYPTO', price: 100, peakPrice1y: 100 });
+  const mid = e.managePositions(s, 2021, new Date('2021-06-01T20:00:00Z'));
+  assert.equal(mid.length, 0, JSON.stringify(mid.map((x) => x.action)));
+  const end = e.managePositions(s, 2021, new Date('2021-12-21T20:00:00Z'));
+  assert.equal(end[0]?.action, 'BTC_CYCLE_FORCE_EXIT');
 });

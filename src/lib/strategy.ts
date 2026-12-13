@@ -88,6 +88,7 @@ export function buildSnapshots(
 const ACTIONABLE = [
   'BUY_LONG_400X',
   'BUY_CRASH_BOUNCE',
+  'BUY_BTC_CYCLE',
   'TAKE_PROFIT_400X',
   'BUFFETT_HALF_TRIM',
   'BUFFETT_MOAT_EXIT',
@@ -115,6 +116,7 @@ export function signalKey(event: EngineEvent, day: string): string {
 export function signalTitleKey(action: string): string {
   if (action === 'BUY_LONG_400X') return 'signal.buyLong';
   if (action === 'BUY_CRASH_BOUNCE') return 'signal.buyBounce';
+  if (action === 'BUY_BTC_CYCLE') return 'signal.buyBtcCycle';
   if (action.startsWith('ACCUMULATE_VACCINE_')) return 'signal.vaccineAccum';
   if (action === 'TAKE_PROFIT_400X') return 'signal.takeProfit400x';
   if (action === 'BUFFETT_HALF_TRIM') return 'signal.buffettHalfTrim';
