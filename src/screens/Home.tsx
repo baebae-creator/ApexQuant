@@ -19,6 +19,7 @@ import { Icon } from '../components/Icon';
 import { Sparkline } from '../components/Charts';
 import { BriefingCard } from '../components/BriefingCard';
 import { AllocationGauge } from '../components/AllocationGauge';
+import { PositionsDonut } from '../components/PositionsDonut';
 import { SectorHeatmap } from '../components/SectorHeatmap';
 
 export function HomeScreen({ go }: { go: (t: Tab) => void }) {
@@ -331,7 +332,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             <Text style={[T.meta, { fontSize: 10, marginTop: 9 }]}>{t('home.sampleNote')}</Text>
           </Card>
         ) : (
-          <Card pad={0}>
+          <>
+            {/* 종목별 보유 비중 도넛 — 누르면 가운데 표시가 그 종목으로 바뀐다 */}
+            <Card pad={16} style={{ marginBottom: 10 }}>
+              <PositionsDonut rows={positionRows} currency={currency} />
+            </Card>
+            <Card pad={0}>
             {positionRows.map((row, i) => {
               const p = row.position;
               const pos = row.pnlPct >= 0;
@@ -375,6 +381,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
               );
             })}
           </Card>
+          </>
         )}
       </View>
 

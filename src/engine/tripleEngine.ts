@@ -139,6 +139,122 @@ export interface Position {
   openedAt?: string;
 }
 
+// ---------------------------------------------------------------------------
+// 포지션 합산 — 같은 (종목, 트랙) 은 한 줄로 (2026-12-14)
+//
+// '모의 매수 · $1,000' 을 누를 때마다 같은 종목 행이 새로 생겨 홈 화면에
+// NVDA $16,252 + NVDA $1,000 × 6 처럼 중복 표시되던 문제를 없앤다.
+//   · 새 매수는 기존 포지션에 주식을 더하고 평단을 가중평균한다.
+//   · 저장된 옛 중복 행은 불러올 때 한 줄로 접는다.
+// ---------------------------------------------------------------------------
+
+export type PositionKey = `${string}::${Track}`;
+
+function earlierIso(a?: string, b?: string): string | undefined {
+  const ta = a ? Date.parse(a) : NaN;
+  const tb = b ? Date.parse(b) : NaN;
+  if (Number.isFinite(ta) && Number.isFinite(tb)) return ta <= tb ? a : b;
+  return a ?? b;
+}
+
+function earlierYear(a?: number, b?: number): number | undefined {
+  if (Number.isFinite(a) && Number.isFinite(b)) return Math.min(a as number, b as number);
+  return Number.isFinite(a) ? a : Number.isFinite(b) ? b : undefined;
+}
+
+/** 두 포지션을 하나로 — 주식 수는 합, 평단은 (원가 합 / 주식 수) 가중평균. */
+export function mergePositionPair(base: Position, add: Position): Position {
+  const baseShares = Number(base.shares) || 0;
+  const addShares = Number(add.shares) || 0;
+  const baseCost = baseShares * (Number(base.entryPrice) || 0);
+  const addCost = addShares * (Number(add.entryPrice) || 0);
+  const shares = baseShares + addShares;
+  return {
+    ...base,
+    shares,
+    entryPrice: shares > 0 ? (baseCost + addCost) / shares : base.entryPrice,
+    // 손절선·추가매수 간격은 더 넓은 쪽을 남긴다(이미 잡아 둔 여유를 좁히지 않는다).
+    stopLow: Math.max(Number(base.stopLow) || 0, Number(add.stopLow) || 0),
+    trancheStep: Math.max(Number(base.trancheStep) || 1, Number(add.trancheStep) || 1),
+    // 한 번이라도 절반 익절했으면 합친 포지션도 그 상태를 유지한다.
+    trimmed: base.trimmed || add.trimmed ? true : undefined,
+    openedAt: earlierIso(base.openedAt, add.openedAt),
+    openedYear: earlierYear(base.openedYear, add.openedYear),
+  };
+}
+
+/** 같은 (ticker, track) 포지션을 한 줄로 접는다. 순서·첫 id 는 그대로 둔다. */
+export function mergeDuplicatePositions(positions: Position[]): Position[] {
+  const out: Position[] = [];
+  const indexByKey = new Map<PositionKey, number>();
+  for (const p of positions) {
+    if (!p || !p.ticker || !p.track) continue;
+    const key: PositionKey = `${p.ticker}::${p.track}`;
+    const at = indexByKey.get(key);
+    if (at === undefined) {
+      indexByKey.set(key, out.length);
+      out.push({ ...p });
+      continue;
+    }
+    // 같은 키는 앞 줄에 합쳐 원가·평단을 다시 계산한다.
+    out[at] = mergePositionPair(out[at], p);
+  }
+  return out;
+}
+
+export interface PaperBuyInput {
+  ticker: string;
+  track: Track;
+  assetClass: AssetClass;
+  sector?: string;
+  /** 실제로 빠져나간 현금(달러). 주식 수는 funded / price. */
+  funded: number;
+  price: number;
+  id?: string;
+  openedAt?: string;
+}
+
+/**
+ * 모의 매수 한 건을 포지션 배열에 반영한다(순수 함수).
+ * 같은 (ticker, track) 이 있으면 주식 수를 더하고 평단을 가중평균하고,
+ * 없으면 새 포지션을 만든다.
+ */
+export function applyPaperBuy(positions: Position[], input: PaperBuyInput): Position[] {
+  const price = Number(input.price);
+  const funded = Number(input.funded);
+  if (!(price > 0) || !(funded > 0)) return positions.map((p) => ({ ...p }));
+  const shares = funded / price;
+  const idx = positions.findIndex((p) => p.ticker === input.ticker && p.track === input.track);
+  if (idx >= 0) {
+    const existing = positions[idx];
+    const oldShares = Number(existing.shares) || 0;
+    const newShares = oldShares + shares;
+    const next: Position = {
+      ...existing,
+      shares: newShares,
+      entryPrice: newShares > 0 ? (oldShares * (Number(existing.entryPrice) || 0) + funded) / newShares : existing.entryPrice,
+      openedAt: existing.openedAt ?? input.openedAt,
+    };
+    // 혹시 메모리에 옛 중복 줄이 남아 있으면 같은 키가 더 생기지 않게 함께 접는다.
+    return mergeDuplicatePositions(positions.map((p, i) => (i === idx ? next : p)));
+  }
+  return [
+    ...positions.map((p) => ({ ...p })),
+    {
+      id: input.id ?? nextPositionId(),
+      track: input.track,
+      ticker: input.ticker,
+      assetClass: input.assetClass,
+      sector: input.sector ?? 'GENERAL',
+      shares,
+      entryPrice: price,
+      stopLow: 0,
+      trancheStep: 1,
+      openedAt: input.openedAt,
+    },
+  ];
+}
+
 export interface StrategyConfig {
   /**
    * 실행 정책 메타데이터(엔진 계산에는 쓰지 않는다).

@@ -20,8 +20,10 @@ import React, {
 import {
   BitcoinCyclePolicy,
   GuruPickTripleEngine,
+  applyPaperBuy,
   defaultStrategyConfig,
   isDriftOrder,
+  mergeDuplicatePositions,
   MIN_ORDER_USD,
   type BtcCycleAction,
   type EngineEvent,
@@ -278,20 +280,22 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
       startCash: Number.isFinite(book.startCash) ? Number(book.startCash) : base.book.startCash,
       hwm: Number.isFinite(book.hwm) ? Number(book.hwm) : base.book.hwm,
       positions: Array.isArray(book.positions)
-        ? book.positions.map((p, i) => ({
-            id: p.id ?? `pos_loaded_${i}`,
-            track: p.track,
-            ticker: p.ticker,
-            assetClass: p.assetClass,
-            sector: p.sector ?? 'GENERAL',
-            shares: Number(p.shares) || 0,
-            entryPrice: Number(p.entryPrice) || 0,
-            stopLow: Number(p.stopLow) || 0,
-            trancheStep: Number(p.trancheStep) || 1,
-            openedYear: Number.isFinite(Number(p.openedYear)) ? Number(p.openedYear) : undefined,
-            trimmed: p.trimmed === true ? true : undefined,
-            openedAt: typeof p.openedAt === 'string' ? p.openedAt : undefined,
-          }))
+        ? mergeDuplicatePositions(
+            book.positions.map((p, i) => ({
+              id: p.id ?? `pos_loaded_${i}`,
+              track: p.track,
+              ticker: p.ticker,
+              assetClass: p.assetClass,
+              sector: p.sector ?? 'GENERAL',
+              shares: Number(p.shares) || 0,
+              entryPrice: Number(p.entryPrice) || 0,
+              stopLow: Number(p.stopLow) || 0,
+              trancheStep: Number(p.trancheStep) || 1,
+              openedYear: Number.isFinite(Number(p.openedYear)) ? Number(p.openedYear) : undefined,
+              trimmed: p.trimmed === true ? true : undefined,
+              openedAt: typeof p.openedAt === 'string' ? p.openedAt : undefined,
+            })),
+          )
         : [],
       navHistory: Array.isArray(book.navHistory) && book.navHistory.length ? book.navHistory.slice(-200) : base.book.navHistory,
       trades: Array.isArray(book.trades) ? book.trades.slice(-200) : [],
@@ -629,23 +633,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       const seed = BY_TICKER[ticker];
       const parking = seed?.assetClass === 'GOLD' || seed?.assetClass === 'CASH_MMF';
-      engine.positions.push({
+      const track: 'DEFENSE_PARKING' | 'LONG_400X' = parking ? 'DEFENSE_PARKING' : 'LONG_400X';
+      // 같은 (종목, 트랙) 이 이미 있으면 새 줄을 만들지 않고 주식 수·평단을 합친다.
+      engine.positions = applyPaperBuy(engine.positions, {
         id: `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        track: parking ? 'DEFENSE_PARKING' : 'LONG_400X',
+        track,
         ticker,
         assetClass: seed?.assetClass ?? 'EQUITY',
         sector: seed?.sector ?? 'GENERAL',
-        shares: funded / price,
-        entryPrice: price,
-        stopLow: 0,
-        trancheStep: 1,
+        funded,
+        price,
+        openedAt: new Date().toISOString(),
       });
       const trade: TradeRecord = {
         id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         at: Date.now(),
         side: 'BUY',
         ticker,
-        track: parking ? 'DEFENSE_PARKING' : 'LONG_400X',
+        track,
         amount: funded,
         price,
         action: 'MANUAL_PAPER_BUY',

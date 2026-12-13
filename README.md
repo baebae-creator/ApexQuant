@@ -29,6 +29,13 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 - Waterfall reserve: cash / MMF first, then gold, with the gold-only-for-deep-discount rule.
 - Live watchlist (NVDA, MSFT, AAPL, PFE, IBIT, GLD) with per-symbol sparkline and daily change.
 - Open positions with track, shares, average price and P&L.
+- **Position-weight donut** above the position rows: one slice per ticker (across tracks), thin gaps
+  between slices, the selected ticker's weight / market value in the middle and a two-column
+  legend (top 7 tickers + `Other`). Tap a slice or a legend row to switch the centre. Built with
+  the `react-native-svg` that is already in the app.
+- Same ticker on the same track is **one row**: `Paper buy · $1,000` adds shares and recomputes the
+  weighted-average entry price instead of pushing a duplicate, and duplicates already saved on the
+  phone are merged when the book loads (`mergeDuplicatePositions`).
 - Empty-state actions: run a scan or load a sample paper book.
 
 ### 2. Engine & Signals
@@ -190,8 +197,8 @@ live expectation is 15–25% a year. Past performance does not predict future re
 
 ```bash
 npm install
-npm test                 # 126 unit tests: engine + presets/rules + broker + indicators + scaler
-                         # + briefing / allocation / 12-sector heatmap / backtest card (node:test + tsx)
+npm test                 # 163 unit tests: engine + presets/rules + broker + indicators + scaler
+                         # + briefing / allocation / 12-sector heatmap / backtest card / position merge
 npx tsc --noEmit         # 0 errors
 npm run web              # web preview
 npx expo run:android     # local Android build (needs SDK)
@@ -208,6 +215,12 @@ npx expo run:android     # local Android build (needs SDK)
   full-position sells and the one-time notional→qty retry.
 - `test/autoTrade.test.ts` — ET session/DST/holiday/early-close logic, DRY_RUN intents, slot dedupe,
   order caps, sell-before-buy ordering and broker reconciliation.
+- `test/positionMerge.test.ts` — same `(ticker, track)` merged into one row (summed shares,
+  weighted-average entry, cost preserved), distinct tracks kept apart, `trimmed` / earliest
+  `openedAt` / max `stopLow`·`trancheStep` preserved, and `applyPaperBuy` not adding a row on the
+  second `Paper buy · $1,000`.
+- `shots/home/` — the position-weight donut and merged rows at 360×800 (KO/EN, 5 and 10 tickers)
+  and 320×700 (KO), captured by `scripts/shoot_home.py` with the same Playwright + fixture setup.
 - `shots/apk3/412x915_*.png` — EN/KO home briefing, allocation gauge, 12-sector heatmap,
   sector drill sheet, strategy portfolio cards and the 4-line criteria card.
 - `shots/412x915_*.png`, `shots/360x800_*.png` — onboarding, Home, Engine (scanned, sectors,
