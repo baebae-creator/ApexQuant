@@ -5,7 +5,7 @@ name: backtest
 on:
   workflow_dispatch:
   push:
-    branches: [feat/honest-backtest]
+    branches: [feat/honest-backtest, fix/backtest-buffett-inputs]
     paths: ['scripts/**', 'src/engine/**', 'src/lib/autoTrade/**', '.github/workflows/backtest.yml']
 
 permissions:

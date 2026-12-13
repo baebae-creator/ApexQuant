@@ -165,8 +165,9 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
 
     // 1) 어제 신호를 오늘 시가에 집행(매도 먼저)
     if (opt.fill === 'nextOpen' && pending.length) {
-      const sells = pending.filter((e) => !(e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_')));
-      const buys = pending.filter((e) => e.action.startsWith('BUY_') || e.action.startsWith('ACCUMULATE_'));
+      const isBuyAction = (a: string) => a.startsWith('BUY_') || a.startsWith('ACCUMULATE_') || a.startsWith('SEED_');
+      const sells = pending.filter((e) => !isBuyAction(e.action));
+      const buys = pending.filter((e) => isBuyAction(e.action));
       const openPrices: Record<string, number> = {};
       for (const s of seeds) {
         const i = tIdx[s.ticker]?.(d) ?? -1;
@@ -177,11 +178,14 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
         if (!open || open <= 0) continue; // 그날 거래 없음 → 신호 버림
         const isBuy = buys.includes(e);
         const px = open * (isBuy ? 1 + opt.slippagePct : 1 - opt.slippagePct);
-        const basis = isBuy
-          ? 0
-          : book.positions.filter((p) => p.ticker === e.ticker && p.track === e.track).reduce((a, p) => a + p.shares * p.entryPrice, 0);
+        const matched = isBuy ? [] : book.positions.filter((p) => p.ticker === e.ticker && p.track === e.track);
+        const basisAll = matched.reduce((a, p) => a + p.shares * p.entryPrice, 0);
+        const valueAll = matched.reduce((a, p) => a + p.shares * px, 0);
         const r = book.applySignal(e, px, openPrices);
         if (!r.applied) continue;
+        const basis = valueAll > 0 ? basisAll * Math.min(1, r.amount / valueAll) : 0; // 절반 익절이면 원가도 절반
+        // applySignal 은 보유 시작일을 '지금 시계'로 적는다 → 백테스트에서는 체결일로 고친다(버핏식 1년 보유 판정용)
+        if (isBuy) for (const p of book.positions) if (p.ticker === e.ticker && p.track === e.track && (!p.openedAt || p.openedAt.slice(0, 10) > d)) p.openedAt = `${d}T14:30:00.000Z`;
         const fee = r.amount * opt.commissionPct;
         book.cash -= fee;
         out.commissionPaid += fee;
@@ -252,6 +256,9 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
         prevHigh: q.prevHigh,
         recentLow: q.recentLow,
         ma20: q.ma20,
+        // 버핏식 매도 판정용(앱 buildSnapshots 와 같음)
+        ma200: q.ma200,
+        return12m: q.ret12m,
         rsi14: q.rsi14,
         peakPrice1y: q.peak1y,
         fairValue: q.ma200 * 1.08,
@@ -267,12 +274,12 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
 
     // 4) 신호 계산
     if (opt.fill === 'sameClose') {
-      const res = book.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: true });
+      const res = book.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: true, now: new Date(`${d}T20:00:00Z`) });
       out.trades += res.events.filter(isActionable).length;
     } else {
       book.accrueCashMmfInterest();
       const sandbox = book.clone();
-      pending = sandbox.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: false }).events.filter(isActionable);
+      pending = sandbox.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: false, now: new Date(`${d}T20:00:00Z`) }).events.filter(isActionable);
     }
 
     const closes: Record<string, number> = {};
