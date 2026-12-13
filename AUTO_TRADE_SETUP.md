@@ -177,3 +177,26 @@ test/autoTrade.test.ts             DRY_RUN·슬롯·상한 테스트
 test/kisOverseas.test.ts           KIS 미국 라우팅·payload 테스트
 test/alpacaFractional.test.ts      Alpaca 소수점 폴백 테스트
 ```
+
+## 올빵 전략으로 돌리기 (STRATEGY=ALLIN)
+
+규칙(판단 코드는 `src/engine/allIn.ts`, 백테스트와 같은 코드):
+
+- 현금 0 — 쉬는 돈은 전부 SPY
+- 주식 매집 — 2015년에 이미 대형주였던 인프라 24종목 중, 1년 고점 대비 -50/-60/-70% 이면서
+  과잉하락 지수(실적 변화 − 주가 변화) 50점 이상·매출 증가·흑자인 종목을 3번 나눠 매집(종목당 자금 25%까지).
+  +400% 면 전부 매도하고 다시 50% 떨어질 때까지 대기
+- 비트코인 20% — 하락한 해(2026·2030…) 다음 1월에 IBIT 로 한 번에 매수, 4년 주기 마지막 해(2029…) 12월 20일 이후 매도
+- 팬데믹 — `PANDEMIC_DECLARED` 를 넣으면 30일 안에 SPY 에 쉬던 돈 전부를 백신 후보(`VACCINE_TICKERS`)에 균등 매수, +1000% 매도
+
+설정(Secrets):
+
+| 이름 | 값 |
+|---|---|
+| `STRATEGY` | `ALLIN` |
+| `SEC_USER_AGENT` | `영문이름 이메일` (SEC 공시 재무 요청용) |
+| `TRADE_MODE` | 처음엔 `DRY_RUN` 으로 몇 주 확인 후 `LIVE` |
+| `PANDEMIC_DECLARED` | (선택) WHO 선언일 `YYYY-MM-DD` |
+| `VACCINE_TICKERS` | (선택) 쉼표 목록 |
+
+개장 슬롯에서 하루 한 번, 전 거래일 종가로 판단해 집행한다. 상태는 `.state/auto_trade_allin.json` 에 따로 저장한다.

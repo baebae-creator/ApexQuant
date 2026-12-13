@@ -252,3 +252,10 @@ $100,000 모의 계좌로 시작하고, Alpaca/한국투자증권 API 키를 직
 - 기간: 전체 2015~, 앞 2015~2020, 뒤 2021~
 - 실행: GitHub → Actions → **backtest** → Run workflow. 결과는 실행 요약과 `backtest-results` 아티팩트.
 - 로컬: `npx tsx scripts/backtest/run.ts fetch && npx tsx scripts/backtest/run.ts run`
+
+### 올빵 전략 백테스트 (`run.ts allin`)
+
+현금 0 · 과잉하락 지수 매집 · 비트코인 4년 주기 · 팬데믹 규칙을 `src/engine/allIn.ts`(자동매매와 같은 코드)로 돌린다.
+2026-12-13 결과(세후, 2015년 당시 인프라 대형주): 전체 2015~ 연 62.1% / 최대 낙폭 -40.9%, 뒤 구간 2021~ 연 27.3% / -24.6%.
+같은 조건 SPY 보유: 10.9% / -33.7%, 10.4% / -24.5%. 비트코인·팬데믹 규칙은 과거를 보고 만든 규칙이라 앞 구간이 부풀어 있다.
+재무는 SEC 공시(무료, `SEC_USER_AGENT` 필요)를 공시일 기준으로만 쓴다.

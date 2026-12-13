@@ -1,18 +1,19 @@
 /**
- * 검증된 백테스트 결과 — 사용자의 GuruPickTripleEngine(최종 사양)을
- * 2015~2026 · 1970~2026 실제 Yahoo Finance 데이터로 돌린 값.
+ * 올빵 전략 백테스트 결과 — scripts/backtest(GitHub Actions 'backtest')가 실제 Yahoo 일봉과
+ * SEC 공시 재무로 계산한 값(2026-12-13 실행). 앱 자동매매와 같은 판단 코드(src/engine/allIn.ts)를 쓴다.
  *
- * 2015~2026: 50억 원 시작 · 보수 0% · 16종목 + 백신 3종목 + 금/MMF
- * 1970~2026: 56년 · 같은 엔진
- * 연도별 수익률은 2015~2026 실행의 연 단위 NAV 변화.
+ * 조건: 현금 0(쉬는 돈은 SPY) · 2015년 1월 당시 인프라 대형주 24개 · 과잉하락 지수 매집
+ *       · 비트코인 20%(하락한 해 다음 1월 매수 → 4년 주기 마지막 해 연말 매도) · 팬데믹 백신
+ *       · 다음날 시가 체결 · 수수료 0.25% · 슬리피지 0.05% · 미국주식 양도세 22%(250만 원 공제)
+ *       · 코인은 2027년 과세 전이라 비과세로 계산.
+ * 수익률은 세후. 시작 1억 원으로 환산해 보여 준다.
  *
- * 주의: 이 값은 코드가 계산하지 않은 고정 숫자다. 2026년에 고른 종목·재무 값,
- * 당일 종가 체결, 비용·세금 0 조건이라 실전보다 높게 나온다.
- * 현실 조건 재검증은 scripts/backtest (GitHub Actions 'backtest') 로 한다.
+ * 주의: 비트코인 사이클·팬데믹 규칙은 과거 고점·사건을 보고 만든 규칙이라 2015~2020 구간이 부풀어 있다.
+ * 실전 기대치는 뒤 구간(2021~) 숫자를 기준으로 본다.
  */
 
 export interface BacktestRun {
-  key: 'recent' | 'longrun';
+  key: 'recent' | 'late';
   labelKey: string;
   startYear: number;
   endYear: number;
@@ -21,10 +22,13 @@ export interface BacktestRun {
   mddPct: number;
   finalKrw: number;
   startKrw: number;
-  longEntries: number;
-  longExits: number;
-  bounceWins: number;
-  bounceLosses: number;
+  /** 매매 횟수는 전체 구간 실행에만 있다 */
+  dipBuys?: number;
+  dipSells?: number;
+  btcCycles?: number;
+  pandemicSells?: number;
+  spyCagrPct: number;
+  spyMddPct: number;
 }
 
 export const BACKTESTS: BacktestRun[] = [
@@ -33,30 +37,30 @@ export const BACKTESTS: BacktestRun[] = [
     labelKey: 'engine.recent',
     startYear: 2015,
     endYear: 2026,
-    years: 10.9,
-    cagrPct: 30.87,
-    mddPct: -31.32,
-    finalKrw: 93_960_581_977,
-    startKrw: 5_000_000_000,
-    longEntries: 44,
-    longExits: 31,
-    bounceWins: 5,
-    bounceLosses: 4,
+    years: 11.9,
+    cagrPct: 62.1,
+    mddPct: -40.9,
+    finalKrw: 31_920_000_000,
+    startKrw: 100_000_000,
+    dipBuys: 15,
+    dipSells: 7,
+    btcCycles: 3,
+    pandemicSells: 3,
+    spyCagrPct: 10.9,
+    spyMddPct: -33.7,
   },
   {
-    key: 'longrun',
-    labelKey: 'engine.longrun',
-    startYear: 1970,
+    key: 'late',
+    labelKey: 'engine.late',
+    startYear: 2021,
     endYear: 2026,
-    years: 56,
-    cagrPct: 12.18,
-    mddPct: -56.7,
-    finalKrw: 3_095_900_000_000,
-    startKrw: 5_000_000_000,
-    longEntries: 221,
-    longExits: 183,
-    bounceWins: 26,
-    bounceLosses: 20,
+    years: 5.94,
+    cagrPct: 27.3,
+    mddPct: -24.6,
+    finalKrw: 419_000_000,
+    startKrw: 100_000_000,
+    spyCagrPct: 10.4,
+    spyMddPct: -24.5,
   },
 ];
 
@@ -66,19 +70,21 @@ export interface AnnualReturn {
   navKrw: number;
 }
 
+/** 2015~2026 전체 실행의 연도별 수익률(세전 평가액 기준). */
 export const ANNUAL_RETURNS: AnnualReturn[] = [
-  { year: 2016, pct: 15.72, navKrw: 5_790_000_000 },
-  { year: 2017, pct: 37.8, navKrw: 7_970_000_000 },
-  { year: 2018, pct: -3.39, navKrw: 7_700_000_000 },
-  { year: 2019, pct: 71.14, navKrw: 13_180_000_000 },
-  { year: 2020, pct: 68.79, navKrw: 22_250_000_000 },
-  { year: 2021, pct: 40.94, navKrw: 31_360_000_000 },
-  { year: 2022, pct: 64.86, navKrw: 51_690_000_000 },
-  { year: 2023, pct: -4.93, navKrw: 49_150_000_000 },
-  { year: 2024, pct: 11.22, navKrw: 54_660_000_000 },
-  { year: 2025, pct: 18.5, navKrw: 64_770_000_000 },
-  { year: 2026, pct: 45.06, navKrw: 93_960_000_000 },
+  { year: 2015, pct: 10, navKrw: 110_000_000 },
+  { year: 2016, pct: 50.2, navKrw: 165_000_000 },
+  { year: 2017, pct: 725, navKrw: 1_363_000_000 },
+  { year: 2018, pct: -8.5, navKrw: 1_247_000_000 },
+  { year: 2019, pct: 48.5, navKrw: 1_852_000_000 },
+  { year: 2020, pct: 240.7, navKrw: 6_310_000_000 },
+  { year: 2021, pct: 74.9, navKrw: 11_036_000_000 },
+  { year: 2022, pct: -27.9, navKrw: 7_957_000_000 },
+  { year: 2023, pct: 60.7, navKrw: 12_787_000_000 },
+  { year: 2024, pct: 46.8, navKrw: 18_772_000_000 },
+  { year: 2025, pct: 38.5, navKrw: 25_999_000_000 },
+  { year: 2026, pct: 37.9, navKrw: 35_852_000_000 },
 ];
 
-/** 같은 기간 S&P 500 단순 보유(2015~2026) — 비교 기준. */
-export const SPX_BENCHMARK = { cagrPct: 12.25, mddPct: -33.92 };
+/** 같은 기간 S&P 500(SPY) 사서 보유 — 같은 수수료·세금 기준(세후). */
+export const SPX_BENCHMARK = { cagrPct: 10.9, mddPct: -33.7, lateCagrPct: 10.4, lateMddPct: -24.5 };

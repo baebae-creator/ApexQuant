@@ -454,8 +454,10 @@ export function EngineScreen() {
             <View key={b.key} style={{ marginBottom: 5 }}>
               <Text style={[T.meta, { fontSize: 10, lineHeight: 15 }]}>
                 <Text style={{ color: C.text, fontWeight: '700' }}>{t(b.labelKey)}</Text> ·{' '}
-                {t('engine.trades', { entries: b.longEntries, exits: b.longExits })} ·{' '}
-                {t('engine.bounces', { wins: b.bounceWins, losses: b.bounceLosses })}
+                {t('engine.vsSpy', { cagr: b.spyCagrPct.toFixed(1), mdd: b.spyMddPct.toFixed(1) })}
+                {b.dipBuys !== undefined
+                  ? ` · ${t('engine.allinTrades', { buys: b.dipBuys, sells: b.dipSells ?? 0, btc: b.btcCycles ?? 0, pan: b.pandemicSells ?? 0 })}`
+                  : ''}
               </Text>
             </View>
           ))}
