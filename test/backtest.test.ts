@@ -59,7 +59,7 @@ test('SPY 보유: 공제 넘는 이익에만 22% 세금', () => {
 });
 
 test('연 수익률·최대 낙폭 계산', () => {
-  const m = metrics({ dates: ['2020-01-01', '2020-07-01', '2021-01-01'], nav: [100, 50, 121], rf: [0, 0, 0], trades: 0, commissionPaid: 0, taxPaid: 0, finalPreTax: 121, finalAfterTax: 121 }, 100);
+  const m = metrics({ dates: ['2020-01-01', '2020-07-01', '2021-01-01'], nav: [100, 50, 121], rf: [0, 0, 0], trades: 0, commissionPaid: 0, taxPaid: 0, finalPreTax: 121, finalAfterTax: 121, investedAvg: 0, byTrack: {} }, 100);
   assert.ok(Math.abs(m.cagrPct - 21) < 0.2);
   assert.equal(Math.round(m.mddPct), -50);
 });

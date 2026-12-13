@@ -93,6 +93,8 @@ export interface SimResult {
   taxPaid: number;
   finalPreTax: number;
   finalAfterTax: number; // 마지막 날 전부 팔았다고 보고 남은 세금까지 뺀 값
+  investedAvg: number; // 주식에 들어가 있던 평균 비중(0~1)
+  byTrack: Record<string, { buys: number; sells: number; pnl: number; tickers: string[] }>;
 }
 
 const PANDEMICS = ['2009-06-11', '2020-03-11']; // WHO 팬데믹 선언일
@@ -147,7 +149,9 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
   const irxC = { i: -1 };
   const fxC = { i: -1 };
 
-  const out: SimResult = { dates: [], nav: [], rf: [], trades: 0, commissionPaid: 0, taxPaid: 0, finalPreTax: 0, finalAfterTax: 0 };
+  const out: SimResult = { dates: [], nav: [], rf: [], trades: 0, commissionPaid: 0, taxPaid: 0, finalPreTax: 0, finalAfterTax: 0, investedAvg: 0, byTrack: {} };
+  let investedSum = 0;
+  const tr = (t: string) => (out.byTrack[t] ??= { buys: 0, sells: 0, pnl: 0, tickers: [] });
   let pending: EngineEvent[] = [];
   const gainsKrwByYear: Record<number, number> = {};
   const taxDue: Record<number, boolean> = {};
@@ -187,7 +191,15 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
         book.cash -= fee;
         out.commissionPaid += fee;
         out.trades += 1;
-        if (!isBuy) gainsKrwByYear[year] = (gainsKrwByYear[year] ?? 0) + (r.amount - fee - basis) * fx;
+        const k = tr(String(e.track));
+        if (isBuy) {
+          k.buys += 1;
+          if (!k.tickers.includes(e.ticker)) k.tickers.push(e.ticker);
+        } else {
+          k.sells += 1;
+          k.pnl += r.amount - fee - basis;
+          gainsKrwByYear[year] = (gainsKrwByYear[year] ?? 0) + (r.amount - fee - basis) * fx;
+        }
       }
       pending = [];
     }
@@ -271,7 +283,9 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
     const closes: Record<string, number> = {};
     for (const t in qmap) closes[t] = qmap[t].price;
     out.dates.push(d);
-    out.nav.push(book.portfolioValue(closes));
+    const navToday = book.portfolioValue(closes);
+    out.nav.push(navToday);
+    investedSum += navToday > 0 ? 1 - Math.max(0, book.cash) / navToday : 0;
     out.rf.push(rfDaily);
   }
 
@@ -292,6 +306,15 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
     for (const y of Object.keys(gainsKrwByYear).map(Number)) if (!taxDue[y]) owed += taxFor(gainsKrwByYear[y]) / fx;
   }
   out.finalAfterTax = last - owed;
+  out.investedAvg = out.nav.length ? investedSum / out.nav.length : 0;
+  // 끝까지 들고 있는 포지션(평가손익)
+  for (const p of book.positions) {
+    const b = h.bars[p.ticker];
+    const i = b ? (tIdx[p.ticker]?.(out.dates[out.dates.length - 1]) ?? -1) : -1;
+    const k = tr(`${p.track}(보유중)`);
+    k.pnl += p.shares * ((i >= 0 ? b.close[i] : p.entryPrice) - p.entryPrice);
+    if (!k.tickers.includes(p.ticker)) k.tickers.push(p.ticker);
+  }
   return out;
 }
 
@@ -301,7 +324,7 @@ export function buyAndHold(h: MarketHistory, opt: SimOptions): SimResult {
   const irxIdx = h.irx ? indexer(h.irx) : null;
   const fxIdx = h.fx ? indexer(h.fx) : null;
   const days = h.spx.dates.filter((d) => d >= opt.start && (!opt.end || d <= opt.end) && h.spx.dates.indexOf(d) >= opt.minHistory - 1);
-  const out: SimResult = { dates: [], nav: [], rf: [], trades: 1, commissionPaid: 0, taxPaid: 0, finalPreTax: 0, finalAfterTax: 0 };
+  const out: SimResult = { dates: [], nav: [], rf: [], trades: 1, commissionPaid: 0, taxPaid: 0, finalPreTax: 0, finalAfterTax: 0, investedAvg: 1, byTrack: {} };
   let shares = 0;
   let basis = 0;
   const irxC = { i: -1 };

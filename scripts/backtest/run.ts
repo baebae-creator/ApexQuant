@@ -105,6 +105,10 @@ function doRun() {
       const m = metrics(r, opt.capital);
       rows.push({ variant: v.key, window: w.key, m, trades: r.trades, costs: r.commissionPaid, tax: r.taxPaid });
       if (w.key === 'all') yearlyAll[v.label.slice(0, 1)] = m.yearly;
+      if (w.key === 'all' && v.key !== 'app') {
+        console.log(`진단 ${v.key} | 주식 평균 비중 ${(r.investedAvg * 100).toFixed(0)}%`);
+        for (const [t, k] of Object.entries(r.byTrack)) console.log(`진단 ${v.key} | ${t} | 매수 ${k.buys} 매도 ${k.sells} 손익 $${Math.round(k.pnl).toLocaleString()} | ${k.tickers.join(',')}`);
+      }
       console.log(`${w.label} | ${v.key} | CAGR ${f1(m.cagrPct)} 세후 ${f1(m.cagrAfterTaxPct)} MDD ${f1(m.mddPct)} 샤프 ${m.sharpe.toFixed(2)} 거래 ${r.trades}`);
     }
     console.log(`${w.label} | SPY 보유 | CAGR ${f1(bench[w.key].cagrPct)} 세후 ${f1(bench[w.key].cagrAfterTaxPct)} MDD ${f1(bench[w.key].mddPct)}`);
