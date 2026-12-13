@@ -215,7 +215,7 @@ function doAllIn() {
       return Math.max(0, last) / 100 / 252;
     });
   };
-  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 코인 20% · 팬데믹)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
+  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 비트코인 20% · 팬데믹, 리플 제외)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
   const benchOpt = { ...DEFAULT_OPTIONS };
   const hist: MarketHistory = { bars: {}, spx, vix: spx, spy, irx, fx: fxb };
   for (const w of wins) {
@@ -235,7 +235,7 @@ function doAllIn() {
     md.push(`| SPY 보유 | ${f1(bm.cagrPct)} | ${f1(bm.cagrAfterTaxPct)} | ${f1(bm.mddPct)} | ${bm.sharpe.toFixed(2)} |`, '');
     console.log(`${w.label} | SPY | CAGR ${f1(bm.cagrPct)} 세후 ${f1(bm.cagrAfterTaxPct)} MDD ${f1(bm.mddPct)} 샤프 ${bm.sharpe.toFixed(2)}`);
   }
-  md.push('> 코인 사이클과 팬데믹 규칙은 과거 패턴을 보고 만든 규칙이라 백테스트에 유리해요. 팬데믹은 표본이 2020년 한 번뿐이에요. 리플은 Yahoo 데이터가 2017년 11월부터라 2016년 말 매수는 빠졌어요.');
+  md.push('> 코인 사이클과 팬데믹 규칙은 과거 패턴을 보고 만든 규칙이라 백테스트에 유리해요. 팬데믹은 표본이 2020년 한 번뿐이에요.');
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, 'allin.md'), md.join('\n') + '\n');
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');

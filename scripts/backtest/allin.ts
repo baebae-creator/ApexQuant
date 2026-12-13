@@ -5,7 +5,7 @@
  *  · 주식 매집(자금 80%): 과잉하락 지수 통과 + 1년 고점 대비 -50/-60/-70% 에서 3번 매집,
  *    한 종목 최대 자금의 25%. 평균가의 5배(+400%)면 전부 매도 → 다시 50% 떨어질 때까지 대기.
  *  · 코인(자금 20%): 하락한 해가 끝난 1월에 비트코인 한 번에 매수 → 반감기에 매도
- *    → 그해 12월 리플 한 번에 매수 → 4배면 매도, 못 가면 다음 해 말 정리.
+ *    (리플: 반감기 해 12월 매수 → 4배 매도 규칙은 includeXrp 로만 켠다. 기본은 제외)
  *  · 팬데믹: WHO 선언 다음 날 SPY 에 쉬던 돈 전부를 백신 바스켓에 균등 매수 → +1000% 면 매도.
  *
  * 판단은 그날 종가, 체결은 다음 거래일 시가. 수수료·슬리피지·양도세 반영.
@@ -47,6 +47,7 @@ export interface AllInOptions {
   downYears: number[];
   halvings: string[];
   xrpTargetMult: number;
+  includeXrp: boolean;
   // 팬데믹
   pandemics: string[];
   vaccineTargetMult: number;
@@ -72,6 +73,7 @@ export const ALLIN_DEFAULTS: AllInOptions = {
   downYears: [2014, 2018, 2022, 2026],
   halvings: ['2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15'],
   xrpTargetMult: 4,
+  includeXrp: false, // 2026-12-13 사용자 결정: 리플 제외(두 번 다 4배 미달, 손실)
   pandemics: ['2020-03-11'],
   vaccineTargetMult: 11,
 };
@@ -341,7 +343,7 @@ export function simulateAllIn(data: AllInData, opt: AllInOptions = ALLIN_DEFAULT
       }
       const hy = hv.slice(0, 4);
       const dec = `${hy}-12-01`;
-      if (data.xrp && d >= dec && d.slice(0, 4) === hy && !done.has(`xrp-buy-${hy}`)) {
+      if (opt.includeXrp && data.xrp && d >= dec && d.slice(0, 4) === hy && !done.has(`xrp-buy-${hy}`)) {
         done.add(`xrp-buy-${hy}`);
         if (priceAt('XRP-USD', d, 'close')) {
           pending.push({ side: 'buy', ticker: 'XRP-USD', sleeve: 'XRP', amount: navNow * opt.cryptoShare, reason: '반감기 해 연말' });
