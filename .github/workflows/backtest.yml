@@ -1,0 +1,49 @@
+name: backtest
+
+# 손으로 실행: GitHub → Actions → backtest → Run workflow
+# 결과는 실행 화면의 요약(Summary)과 backtest-results 아티팩트에 남는다.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/honest-backtest]
+    paths: ['scripts/**', 'src/engine/**', 'src/lib/autoTrade/**', '.github/workflows/backtest.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Fetch prices (Yahoo, 2013~) and filings (SEC)
+        run: npx tsx scripts/backtest/run.ts fetch
+        env:
+          # SEC 는 연락처(이름 이메일)가 든 User-Agent 를 요구한다. 저장소 Settings → Secrets 에 넣는다.
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      - name: Run backtest
+        run: npx tsx scripts/backtest/run.ts run
+      - name: Inspect today's signal data
+        run: npx tsx scripts/backtest/run.ts inspect AMAT LRCX ORCL CAT SPY
+      - name: Run all-in strategy backtest
+        run: npx tsx scripts/backtest/run.ts allin
+      - name: All-in auto-trade DRY_RUN check (no broker keys, no orders)
+        run: npx tsx scripts/auto_trade.ts
+        env:
+          STRATEGY: ALLIN
+          TRADE_MODE: DRY_RUN
+          BROKER_PROVIDER: alpaca_paper
+          FORCE_RUN: '1'
+          TRADE_CAPITAL: '100000'
+          AUTO_TRADE_STATE: /tmp/allin_check.json
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest-results
+          path: backtest-results/

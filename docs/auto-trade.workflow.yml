@@ -73,6 +73,11 @@ jobs:
       # 공개 저장소라면 캐시·로그에 포지션이 노출된다. STATE_SECRET 을 넣으면 상태를 암호화한다.
       STATE_SECRET: ${{ secrets.STATE_SECRET }}
       SUMMARY_DETAIL: ${{ secrets.SUMMARY_DETAIL }}
+      # 올빵 전략: Secret STRATEGY=ALLIN. 처음엔 TRADE_MODE=DRY_RUN 으로 몇 주 확인하세요.
+      STRATEGY: ${{ secrets.STRATEGY }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      PANDEMIC_DECLARED: ${{ secrets.PANDEMIC_DECLARED }}
+      VACCINE_TICKERS: ${{ secrets.VACCINE_TICKERS }}
     steps:
       - uses: actions/checkout@v4
 

@@ -11,7 +11,11 @@
  *   TRADE_CAPITAL    (선택) 첫 실행 자본(USD). 없으면 브로커 현금을 쓴다.
  *   MAX_ORDER_USD    (선택) 1회 주문 상한(USD). 0 이면 엔진 상한만 적용.
  *   FORCE_RUN        (선택) 1 이면 장외·중복 슬롯 검사를 건너뛴다(수동 점검용).
- *   AUTO_TRADE_STATE (선택) 상태 파일 경로. 기본 .state/auto_trade.json
+ *   AUTO_TRADE_STATE (선택) 상태 파일 경로. 기본 .state/auto_trade.json (올빵은 .state/auto_trade_allin.json)
+ *   STRATEGY         (선택) TRIPLE(기본, 기존 엔진) | ALLIN(올빵 전략: 현금 0·과잉하락 매집·비트코인 사이클·팬데믹)
+ *   SEC_USER_AGENT   (ALLIN) SEC 공시 재무 요청용 연락처 "영문이름 이메일"
+ *   PANDEMIC_DECLARED(ALLIN, 선택) WHO 팬데믹 선언일 YYYY-MM-DD. 넣으면 30일 안에 백신 바스켓 매수
+ *   VACCINE_TICKERS  (ALLIN, 선택) 백신 후보 쉼표 목록. 기본 MRNA,NVAX,BNTX,INO,VXRT
  *
  * 비밀값은 절대 출력하지 않는다. 상태 파일에는 주문·포지션만 남는다.
  */
@@ -22,6 +26,11 @@ import { UNIVERSE } from '../src/data/universe';
 import { loadMarket } from '../src/lib/quotes';
 import { AlpacaByoAdapter, KisByoAdapter } from '../src/lib/broker';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../src/lib/broker';
+import { emptyAllInState, renderAllInSummary, runAllIn, type AllInTradeState } from '../src/lib/autoTrade/allInRunner';
+import { ALLIN_INFRA, ALLIN_RULES, ALLIN_VACCINES } from '../src/engine/allIn';
+import type { Bars } from '../src/engine/bars';
+import { fetchBarsLive } from './backtest/data';
+import { fetchFundamentalsMap } from './backtest/fundamentals';
 import {
   emptyState,
   renderSummary,
@@ -36,7 +45,8 @@ import {
 const env = process.env;
 const STATE_SECRET = env.STATE_SECRET ?? '';
 const SUMMARY_DETAIL: 'full' | 'minimal' = (env.SUMMARY_DETAIL ?? '').toLowerCase() === 'minimal' ? 'minimal' : 'full';
-const BASE_STATE_PATH = env.AUTO_TRADE_STATE || path.join('.state', 'auto_trade.json');
+const STRATEGY = (env.STRATEGY ?? 'TRIPLE').toUpperCase() === 'ALLIN' ? 'ALLIN' : 'TRIPLE';
+const BASE_STATE_PATH = env.AUTO_TRADE_STATE || path.join('.state', STRATEGY === 'ALLIN' ? 'auto_trade_allin.json' : 'auto_trade.json');
 const STATE_PATH = STATE_SECRET ? `${BASE_STATE_PATH}.enc` : BASE_STATE_PATH;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -261,7 +271,95 @@ async function submitWithPolling(adapter: BrokerAdapter, intent: OrderIntent): P
   return { ...result, message: `${result.message} (체결 확인 대기 — 다음 실행에서 잔고로 확인)` };
 }
 
+// ---------------------------------------------------------------------------
+// 올빵 전략(STRATEGY=ALLIN)
+// ---------------------------------------------------------------------------
+function readAllInState(): AllInTradeState | null {
+  try {
+    const raw = fs.readFileSync(STATE_PATH, 'utf8');
+    const parsed = JSON.parse(STATE_SECRET ? decryptState(raw) : raw) as AllInTradeState;
+    return parsed?.version === 2 && parsed.strategy === 'ALLIN' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAllInState(state: AllInTradeState): void {
+  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+  const json = `${JSON.stringify(state, null, 2)}\n`;
+  fs.writeFileSync(`${STATE_PATH}.tmp`, STATE_SECRET ? encryptState(json) : json, 'utf8');
+  fs.renameSync(`${STATE_PATH}.tmp`, STATE_PATH);
+}
+
+async function mainAllIn(): Promise<void> {
+  const provider = parseProvider(env.BROKER_PROVIDER);
+  const tradeMode = parseMode(env.TRADE_MODE);
+  const force = env.FORCE_RUN === '1' || env.FORCE_RUN === 'true';
+  const now = new Date();
+  console.log(`ApexQuant 올빵 전략 · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`);
+
+  const adapter = buildAdapter(provider);
+  if (tradeMode === 'LIVE' && !adapter) fail('LIVE 실행인데 브로커 키가 없습니다.');
+  const broker = tradeMode === 'LIVE' ? await readBrokerSnapshot(adapter!, provider) : null;
+
+  let state = readAllInState();
+  if (!state) {
+    if (broker && broker.positions.length > 0) {
+      fail(`올빵 상태 파일이 없는데 브로커에 보유 ${broker.positions.length}종목이 있습니다. 어떤 트랙인지 알 수 없어 자동 편입하지 않습니다. 먼저 DRY_RUN 으로 확인하거나 보유를 정리하세요.`);
+    }
+    const capital = broker?.cashUsd && broker.cashUsd > 0 ? broker.cashUsd : numberEnv('TRADE_CAPITAL', tradeMode === 'DRY_RUN' ? 100_000 : 0);
+    if (!(capital > 0)) fail('첫 실행 자본이 0입니다. TRADE_CAPITAL(USD) 을 넣거나 브로커에 현금이 있어야 합니다.');
+    state = emptyAllInState(capital, now);
+  }
+
+  // 일봉(1년 반) · 비트코인 · 재무
+  const vaccines = (env.VACCINE_TICKERS || ALLIN_VACCINES.join(',')).split(",").map((s: string) => s.trim().toUpperCase()).filter(Boolean);
+  const from = new Date(now.getTime() - 550 * 86_400_000).toISOString().slice(0, 10);
+  const symbols = [...new Set([ALLIN_RULES.parkTicker, 'IBIT', ...ALLIN_INFRA, ...vaccines])];
+  const bars: Record<string, Bars> = {};
+  const prices: Record<string, number> = {};
+  const missing: string[] = [];
+  for (const s of symbols) {
+    const b = await fetchBarsLive(s, from);
+    if (!b || !b.dates.length) {
+      missing.push(s);
+      continue;
+    }
+    bars[s] = b;
+    prices[s] = b.close[b.close.length - 1];
+  }
+  if (!bars[ALLIN_RULES.parkTicker]) fail('SPY 시세를 받지 못했습니다. 시세 없이 주문하지 않습니다.');
+  if (missing.length) console.error(`[warn] 시세 없음: ${missing.join(', ')}`);
+  const btc = await fetchBarsLive('BTC-USD', from);
+  const fundamentals = await fetchFundamentalsMap(ALLIN_INFRA).catch((e) => {
+    console.error(`[warn] SEC 재무를 받지 못했습니다(${String(e)}). 오늘은 주식 매집 판단을 하지 않습니다.`);
+    return { data: {}, missing: ALLIN_INFRA };
+  });
+
+  const pandemic = env.PANDEMIC_DECLARED && /^\d{4}-\d{2}-\d{2}$/.test(env.PANDEMIC_DECLARED) ? [env.PANDEMIC_DECLARED] : [];
+  const result = await runAllIn({
+    now,
+    provider,
+    tradeMode,
+    force,
+    state,
+    market: { bars, fundamentals: fundamentals.data, btc, prices },
+    broker,
+    adapter,
+    submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,
+    caps: { minOrderNotional: numberEnv('MIN_ORDER_USD', 10), maxOrderUsd: numberEnv('MAX_ORDER_USD', 0) },
+    rules: { pandemics: [...ALLIN_RULES.pandemics, ...pandemic] },
+    vaccines,
+    log: SUMMARY_DETAIL === 'minimal' ? () => undefined : (line) => console.log(line),
+  });
+  writeAllInState(result.state);
+  const summary = renderAllInSummary(result.report);
+  console.log(summary);
+  if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+}
+
 async function main(): Promise<void> {
+  if (STRATEGY === 'ALLIN') return mainAllIn();
   const provider = parseProvider(env.BROKER_PROVIDER);
   const tradeMode = parseMode(env.TRADE_MODE);
   const force = env.FORCE_RUN === '1' || env.FORCE_RUN === 'true';
