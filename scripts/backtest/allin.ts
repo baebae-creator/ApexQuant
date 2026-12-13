@@ -169,7 +169,9 @@ export function simulateAllIn(data: AllInData, opt: AllInOptions = ALLIN_DEFAULT
 
   const taxFor = (gKrw: number) => Math.max(0, gKrw - opt.taxAllowanceKrw) * opt.taxRate;
 
-  // 비트코인 최고가는 시작 전 이력까지 반영(그때도 알 수 있던 값)
+  // 비트코인 최고가는 시작 전 이력까지 반영(그때도 알 수 있던 값).
+  // Yahoo BTC-USD 는 2014-09-17 부터라, 그 전 최고가(2013-12 약 $1,150)를 넣어 둔다.
+  if (data.btc && opt.start >= '2013-12-05') memory.btcAth = 1150;
   if (data.btc) {
     for (let i = 0; i < data.btc.dates.length && data.btc.dates[i] < opt.start; i++) memory.btcAth = Math.max(memory.btcAth, data.btc.high[i]);
   }
