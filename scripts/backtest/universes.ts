@@ -49,8 +49,23 @@ export const Y2015_SEEDS: Seed[] = [
   { ...neutral('GLD', 'DEFENSE'), assetClass: 'GOLD' },
 ];
 
+/** 2015년 1월에 이미 대형주였던 인프라(반도체·네트워크·전력·산업·에너지). 결과를 모르고 고른 묶음. */
+export const INFRA_2015 = ['INTC', 'QCOM', 'TXN', 'AVGO', 'MU', 'AMAT', 'LRCX', 'CSCO', 'ORCL', 'IBM', 'NEE', 'DUK', 'SO', 'EXC', 'D', 'AEP', 'GE', 'HON', 'CAT', 'UNP', 'EMR', 'ETN', 'XOM', 'CVX'];
+
+/** 앱 종목 중 주식(코인·금·백신 제외) — 결과를 알고 고른 비교용 묶음 */
+export const APP_STOCKS = APP_SEEDS.filter((s) => s.assetClass === 'EQUITY' && s.sector !== 'VACCINE_BIO').map((s) => s.ticker);
+
+/** 2020년 3월 팬데믹 선언 당시 백신 후보 순수 기업(그때 알 수 있던 후보) */
+export const VACCINES_2020 = ['MRNA', 'NVAX', 'BNTX', 'INO', 'VXRT'];
+
+export const CRYPTO_SYMBOLS = ['BTC-USD', 'XRP-USD'];
+
 export const INDEX_SYMBOLS = ['^GSPC', '^VIX', '^IRX', 'KRW=X', 'SPY'];
 
+export function fundamentalTickers(): string[] {
+  return [...new Set([...INFRA_2015, ...APP_STOCKS])];
+}
+
 export function allSymbols(): string[] {
-  return [...new Set([...APP_SEEDS, ...Y2015_SEEDS].map((s) => s.ticker).concat(INDEX_SYMBOLS))];
+  return [...new Set([...APP_SEEDS, ...Y2015_SEEDS].map((s) => s.ticker).concat(INFRA_2015, VACCINES_2020, CRYPTO_SYMBOLS, INDEX_SYMBOLS))];
 }

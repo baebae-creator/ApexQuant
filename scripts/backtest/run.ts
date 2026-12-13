@@ -11,7 +11,9 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchSymbol, loadBars } from './data';
 import { DEFAULT_OPTIONS, buyAndHold, metrics, simulate, type Bars, type MarketHistory, type Metrics, type Seed, type SimOptions } from './sim';
-import { APP_SEEDS, Y2015_SEEDS, allSymbols } from './universes';
+import { APP_SEEDS, APP_STOCKS, INFRA_2015, VACCINES_2020, Y2015_SEEDS, allSymbols, fundamentalTickers } from './universes';
+import { ALLIN_DEFAULTS, simulateAllIn, type AllInData, type AllInOptions } from './allin';
+import { fetchFundamentals, loadFundamentals } from './fundamentals';
 
 const args = process.argv.slice(2);
 const cmd = args[0] ?? 'run';
@@ -31,6 +33,12 @@ async function doFetch() {
     if (!ok) failed.push(s);
   }
   if (failed.length) console.log(`받지 못한 종목: ${failed.join(', ')}`);
+  try {
+    const miss = await fetchFundamentals(join(dataDir, 'fundamentals'), fundamentalTickers());
+    console.log(`재무(SEC) 받기 완료. 없는 종목: ${miss.join(', ') || '없음'}`);
+  } catch (e) {
+    console.log(`재무(SEC) 받기 실패: ${String(e)}`);
+  }
   if (failed.some((s) => ['^GSPC', '^VIX', 'SPY'].includes(s))) process.exit(1);
 }
 
@@ -155,5 +163,83 @@ function doRun() {
   console.log(`\n결과: ${join(outDir, 'report.md')}`);
 }
 
+function doAllIn() {
+  const must = (s: string) => {
+    const b = loadBars(dataDir, s);
+    if (!b) throw new Error(`${s} 데이터가 없습니다.`);
+    return b;
+  };
+  const spx = must('^GSPC');
+  const spy = must('SPY');
+  const irx = loadBars(dataDir, '^IRX');
+  const fxb = loadBars(dataDir, 'KRW=X');
+  const pick = (list: string[]) => {
+    const stocks: Record<string, Bars> = {};
+    const fundamentals: AllInData['fundamentals'] = {};
+    for (const t of list) {
+      const b = loadBars(dataDir, t);
+      if (b) stocks[t] = b;
+      const f = loadFundamentals(join(dataDir, 'fundamentals'), t);
+      if (f) fundamentals[t] = f;
+    }
+    return { stocks, fundamentals };
+  };
+  const vaccines: Record<string, Bars> = {};
+  for (const t of VACCINES_2020) {
+    const b = loadBars(dataDir, t);
+    if (b) vaccines[t] = b;
+  }
+  const base = { spx, spy, btc: loadBars(dataDir, 'BTC-USD'), xrp: loadBars(dataDir, 'XRP-USD'), vaccines, fx: fxb };
+  const infra = { ...base, ...pick(INFRA_2015) };
+  const app = { ...base, ...pick(APP_STOCKS) };
+  const lastDate = spx.dates[spx.dates.length - 1];
+
+  const variants: { key: string; label: string; data: AllInData; opt: Partial<AllInOptions> }[] = [
+    { key: 'full-infra', label: 'A 전체 전략 · 2015년 당시 인프라주', data: infra, opt: {} },
+    { key: 'full-app', label: 'B 전체 전략 · 앱 종목(결과 알고 고름)', data: app, opt: {} },
+    { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { cryptoShare: 0, pandemics: [] } },
+    { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { cryptoShare: 0, pandemics: [], requireFundamentals: false } },
+  ];
+  const wins = [
+    { key: 'all', label: '전체 2015~', start: '2015-01-02', end: lastDate },
+    { key: 'early', label: '앞 2015~2020', start: '2015-01-02', end: '2020-12-31' },
+    { key: 'late', label: '뒤 2021~', start: '2021-01-04', end: lastDate },
+  ];
+  const rfOf = (dates: string[]) => {
+    const idx = new Map(irx?.dates.map((d, i) => [d, i]) ?? []);
+    let last = 3.5;
+    return dates.map((d) => {
+      const i = idx.get(d);
+      if (i !== undefined) last = irx!.close[i];
+      return Math.max(0, last) / 100 / 252;
+    });
+  };
+  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 코인 20% · 팬데믹)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
+  const benchOpt = { ...DEFAULT_OPTIONS };
+  const hist: MarketHistory = { bars: {}, spx, vix: spx, spy, irx, fx: fxb };
+  for (const w of wins) {
+    md.push(`## ${w.label}`, '', '| 조건 | 연 수익률 | 세후 | 최대 낙폭 | 샤프 |', '|---|---:|---:|---:|---:|');
+    for (const v of variants) {
+      const r = simulateAllIn(v.data, { ...ALLIN_DEFAULTS, ...v.opt, start: w.start, end: w.end });
+      const m = metrics({ dates: r.dates, nav: r.nav, rf: rfOf(r.dates), trades: 0, commissionPaid: r.fees, taxPaid: r.taxPaid, finalPreTax: r.finalPreTax, finalAfterTax: r.finalAfterTax, investedAvg: 1, byTrack: {} }, ALLIN_DEFAULTS.capital);
+      md.push(`| ${v.label} | ${f1(m.cagrPct)} | ${f1(m.cagrAfterTaxPct)} | ${f1(m.mddPct)} | ${m.sharpe.toFixed(2)} |`);
+      console.log(`${w.label} | ${v.key} | CAGR ${f1(m.cagrPct)} 세후 ${f1(m.cagrAfterTaxPct)} MDD ${f1(m.mddPct)} 샤프 ${m.sharpe.toFixed(2)}`);
+      if (w.key === 'all') {
+        for (const [s, k] of Object.entries(r.sleeves)) if (k.buys) console.log(`진단 ${v.key} | ${s} | 매수 ${k.buys} 매도 ${k.sells} 실현 $${Math.round(k.realized).toLocaleString()} 보유평가 $${Math.round(k.open).toLocaleString()} | ${k.tickers.join(',')}`);
+        console.log(`진단 ${v.key} | 지수 통과 ${r.oriChecks.passed} · 실적 탓에 막힘 ${r.oriChecks.blockedByFundamentals} · 재무 없음 ${r.oriChecks.noData}`);
+        if (v.key === 'full-infra') for (const l of r.log.filter((x) => !x.includes('SPY'))) console.log(`기록 ${l}`);
+      }
+    }
+    const bm = metrics(buyAndHold(hist, { ...benchOpt, start: w.start, end: w.end, minHistory: 1 }), benchOpt.capital);
+    md.push(`| SPY 보유 | ${f1(bm.cagrPct)} | ${f1(bm.cagrAfterTaxPct)} | ${f1(bm.mddPct)} | ${bm.sharpe.toFixed(2)} |`, '');
+    console.log(`${w.label} | SPY | CAGR ${f1(bm.cagrPct)} 세후 ${f1(bm.cagrAfterTaxPct)} MDD ${f1(bm.mddPct)} 샤프 ${bm.sharpe.toFixed(2)}`);
+  }
+  md.push('> 코인 사이클과 팬데믹 규칙은 과거 패턴을 보고 만든 규칙이라 백테스트에 유리해요. 팬데믹은 표본이 2020년 한 번뿐이에요. 리플은 Yahoo 데이터가 2017년 11월부터라 2016년 말 매수는 빠졌어요.');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'allin.md'), md.join('\n') + '\n');
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
+}
+
 if (cmd === 'fetch') doFetch();
+else if (cmd === 'allin') doAllIn();
 else doRun();

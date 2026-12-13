@@ -26,6 +26,8 @@ jobs:
         run: npx tsx scripts/backtest/run.ts fetch
       - name: Run backtest
         run: npx tsx scripts/backtest/run.ts run
+      - name: Run all-in strategy backtest
+        run: npx tsx scripts/backtest/run.ts allin
       - uses: actions/upload-artifact@v4
         with:
           name: backtest-results
