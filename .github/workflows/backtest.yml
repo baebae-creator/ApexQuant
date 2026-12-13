@@ -22,8 +22,11 @@ jobs:
           node-version: "22"
       - name: Install
         run: npm install --no-audit --no-fund
-      - name: Fetch prices (Yahoo, 2013~)
+      - name: Fetch prices (Yahoo, 2013~) and filings (SEC)
         run: npx tsx scripts/backtest/run.ts fetch
+        env:
+          # SEC 는 연락처(이름 이메일)가 든 User-Agent 를 요구한다. 저장소 Settings → Secrets 에 넣는다.
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       - name: Run backtest
         run: npx tsx scripts/backtest/run.ts run
       - name: Run all-in strategy backtest

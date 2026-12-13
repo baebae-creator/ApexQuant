@@ -198,6 +198,7 @@ function doAllIn() {
     { key: 'full-infra', label: 'A 전체 전략 · 2015년 당시 인프라주', data: infra, opt: {} },
     { key: 'full-app', label: 'B 전체 전략 · 앱 종목(결과 알고 고름)', data: app, opt: {} },
     { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { cryptoShare: 0, pandemics: [] } },
+    { key: 'full-noori', label: 'E 전체 전략 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { requireFundamentals: false } },
     { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { cryptoShare: 0, pandemics: [], requireFundamentals: false } },
   ];
   const wins = [
