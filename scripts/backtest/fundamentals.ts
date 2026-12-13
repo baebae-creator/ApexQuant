@@ -104,7 +104,8 @@ export function ttmAt(quarters: Quarter[], date: string, ago = 0): Ttm | undefin
 // --------------------------------------------------------------------------
 // 받기 (GitHub Actions 에서 실행)
 // --------------------------------------------------------------------------
-const UA = process.env.SEC_USER_AGENT || 'ApexQuant backtest baebae-creator@users.noreply.github.com';
+// 요청 헤더에는 영문(ASCII)만 들어간다. 한글 이름 등은 걸러 내고 앞에 앱 이름을 붙인다.
+const UA = `ApexQuant ${(process.env.SEC_USER_AGENT || 'baebae-creator@users.noreply.github.com').replace(/[^\x20-\x7E]/g, '').trim()}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function fetchFundamentals(dir: string, tickers: string[]) {
