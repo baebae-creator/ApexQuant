@@ -243,3 +243,12 @@ $100,000 모의 계좌로 시작하고, Alpaca/한국투자증권 API 키를 직
 (기본 `DRY_RUN`)를 돌릴 수 있습니다. 투자 조언·자산 운용이 아니며, BTC 4년 주기
 (`2026 STRICT_NO_HOLD`), 동적 섹터 RS 리더, 장기 +400%·급락 반등·팬데믹 백신 8배·현금/금
 워터폴 규칙을 그대로 구현했습니다. API 키는 기기의 암호화 저장소에만 보관합니다.
+
+## 정직한 백테스트 (`scripts/backtest`)
+
+앱의 실제 엔진을 과거 일봉으로 돌려 S&P500(SPY) 보유와 비교한다.
+
+- ① 앱 방식 그대로 · ② 다음날 시가 체결 + 수수료 0.25% + 슬리피지 0.05% + 양도세 22%(연 250만 원 공제) + 그때 단기금리 · ③ ②에 더해 2015년 당시 대형주 30개(결과를 모르고 고른 종목)
+- 기간: 전체 2015~, 앞 2015~2020, 뒤 2021~
+- 실행: GitHub → Actions → **backtest** → Run workflow. 결과는 실행 요약과 `backtest-results` 아티팩트.
+- 로컬: `npx tsx scripts/backtest/run.ts fetch && npx tsx scripts/backtest/run.ts run`

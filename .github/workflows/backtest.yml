@@ -1,0 +1,29 @@
+name: backtest
+
+# 손으로 실행: GitHub → Actions → backtest → Run workflow
+# 결과는 실행 화면의 요약(Summary)과 backtest-results 아티팩트에 남는다.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Fetch prices (Yahoo, 2013~)
+        run: npx tsx scripts/backtest/run.ts fetch
+      - name: Run backtest
+        run: npx tsx scripts/backtest/run.ts run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest-results
+          path: backtest-results/

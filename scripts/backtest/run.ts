@@ -1,0 +1,155 @@
+/**
+ * 정직한 백테스트 실행기.
+ *
+ *   npx tsx scripts/backtest/run.ts fetch          # Yahoo 일봉 받기 → backtest-data/
+ *   npx tsx scripts/backtest/run.ts run            # 세 가지 조건 × 세 기간 실행 → backtest-results/
+ *   npx tsx scripts/backtest/run.ts run --data qa/fixtures --smoke   # 1년치 예시 데이터로 동작 확인
+ *
+ * GitHub Actions 'backtest' 워크플로가 둘 다 실행하고 결과를 작업 요약에 붙인다.
+ */
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fetchSymbol, loadBars } from './data';
+import { DEFAULT_OPTIONS, buyAndHold, metrics, simulate, type Bars, type MarketHistory, type Metrics, type Seed, type SimOptions } from './sim';
+import { APP_SEEDS, Y2015_SEEDS, allSymbols } from './universes';
+
+const args = process.argv.slice(2);
+const cmd = args[0] ?? 'run';
+const flag = (name: string, def: string) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : def;
+};
+const dataDir = flag('data', 'backtest-data');
+const outDir = flag('out', 'backtest-results');
+const smoke = args.includes('--smoke');
+
+async function doFetch() {
+  const failed: string[] = [];
+  for (const s of allSymbols()) {
+    const ok = await fetchSymbol(dataDir, s);
+    console.log(`${ok ? '✓' : '✗'} ${s}`);
+    if (!ok) failed.push(s);
+  }
+  if (failed.length) console.log(`받지 못한 종목: ${failed.join(', ')}`);
+  if (failed.some((s) => ['^GSPC', '^VIX', 'SPY'].includes(s))) process.exit(1);
+}
+
+function loadHistory(seeds: Seed[]): MarketHistory {
+  const must = (s: string) => {
+    const b = loadBars(dataDir, s);
+    if (!b) throw new Error(`${s} 데이터가 없습니다. 먼저 fetch 를 실행하세요.`);
+    return b;
+  };
+  const bars: Record<string, Bars> = {};
+  for (const s of seeds) {
+    const b = loadBars(dataDir, s.ticker);
+    if (b) bars[s.ticker] = b;
+  }
+  return { bars, spx: must('^GSPC'), vix: must('^VIX'), spy: must('SPY'), irx: loadBars(dataDir, '^IRX'), fx: loadBars(dataDir, 'KRW=X') };
+}
+
+interface Variant {
+  key: string;
+  label: string;
+  seeds: Seed[];
+  opt: Partial<SimOptions>;
+}
+
+const VARIANTS: Variant[] = [
+  {
+    key: 'app',
+    label: '① 앱 방식 그대로 (2026년 종목·재무, 당일 종가 체결, 비용·세금 0, 현금 3.5%)',
+    seeds: APP_SEEDS,
+    opt: { fill: 'sameClose', commissionPct: 0, slippagePct: 0, cashRate: 'fixed', pandemicClock: 'app', tax: false },
+  },
+  {
+    key: 'real',
+    label: '② 현실 보정 (같은 종목, 다음날 시가 체결, 수수료·슬리피지·세금, 그때 금리)',
+    seeds: APP_SEEDS,
+    opt: {},
+  },
+  {
+    key: 'y2015',
+    label: '③ 현실 보정 + 2015년 당시 대형주 30 (결과를 모르고 고른 종목)',
+    seeds: Y2015_SEEDS,
+    opt: {},
+  },
+];
+
+function windows(lastDate: string) {
+  if (smoke) return [{ key: 'all', label: '예시 데이터 전체', start: '2000-01-01', end: lastDate }];
+  return [
+    { key: 'all', label: '전체 2015~', start: '2015-01-02', end: lastDate },
+    { key: 'early', label: '앞 구간 2015~2020', start: '2015-01-02', end: '2020-12-31' },
+    { key: 'late', label: '뒤 구간 2021~', start: '2021-01-04', end: lastDate },
+  ];
+}
+
+const f1 = (v: number) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+
+function doRun() {
+  const base: SimOptions = { ...DEFAULT_OPTIONS, ...(smoke ? { minHistory: 60, start: '2000-01-01' } : {}) };
+  const hist = loadHistory([...APP_SEEDS, ...Y2015_SEEDS]);
+  const lastDate = hist.spx.dates[hist.spx.dates.length - 1];
+  const rows: { variant: string; window: string; m: Metrics; trades: number; costs: number; tax: number }[] = [];
+  const bench: Record<string, Metrics> = {};
+  const yearlyAll: Record<string, Record<number, number>> = {};
+
+  for (const w of windows(lastDate)) {
+    const opt = { ...base, start: w.start, end: w.end };
+    const b = buyAndHold(hist, opt);
+    bench[w.key] = metrics(b, opt.capital);
+    if (w.key === 'all') yearlyAll['SPY 보유'] = bench[w.key].yearly;
+    for (const v of VARIANTS) {
+      const r = simulate(hist, v.seeds, { ...opt, ...v.opt });
+      const m = metrics(r, opt.capital);
+      rows.push({ variant: v.key, window: w.key, m, trades: r.trades, costs: r.commissionPaid, tax: r.taxPaid });
+      if (w.key === 'all') yearlyAll[v.label.slice(0, 1)] = m.yearly;
+      console.log(`${w.label} | ${v.key} | CAGR ${f1(m.cagrPct)} 세후 ${f1(m.cagrAfterTaxPct)} MDD ${f1(m.mddPct)} 샤프 ${m.sharpe.toFixed(2)} 거래 ${r.trades}`);
+    }
+    console.log(`${w.label} | SPY 보유 | CAGR ${f1(bench[w.key].cagrPct)} 세후 ${f1(bench[w.key].cagrAfterTaxPct)} MDD ${f1(bench[w.key].mddPct)}`);
+  }
+
+  // 판정: 결과를 모르고 고른 ③ 의 뒤 구간이 SPY 를 세후·낙폭·샤프 모두 이기는지
+  const pick = (v: string, w: string) => rows.find((r) => r.variant === v && r.window === w);
+  const judgeWindow = smoke ? 'all' : 'late';
+  const j = pick('y2015', judgeWindow)!;
+  const bj = bench[judgeWindow];
+  const checks = [
+    { name: '세후 연 수익률이 SPY 보유 이상', ok: j.m.cagrAfterTaxPct >= bj.cagrAfterTaxPct },
+    { name: '최대 낙폭이 SPY 보다 작음', ok: j.m.mddPct > bj.mddPct },
+    { name: '샤프 지수가 SPY 보다 높음', ok: j.m.sharpe > bj.sharpe },
+  ];
+
+  const md: string[] = [];
+  md.push(`# ApexQuant 정직한 백테스트`, '');
+  md.push(`데이터 마지막 날: ${lastDate} · 시작 자본 $${base.capital.toLocaleString()} · 수수료 ${(base.commissionPct * 100).toFixed(2)}% · 슬리피지 ${(base.slippagePct * 100).toFixed(2)}% · 양도세 ${base.taxRate * 100}% (연 ${base.taxAllowanceKrw.toLocaleString()}원 공제)`, '');
+  for (const v of VARIANTS) md.push(`- ${v.label}`);
+  md.push('- SPY 보유: 첫날 사서 끝까지 보유, 수수료·세금 같은 기준', '');
+  for (const w of windows(lastDate)) {
+    md.push(`## ${w.label}`, '', '| 조건 | 연 수익률 | 세후 | 최대 낙폭 | 샤프 | 거래 수 |', '|---|---:|---:|---:|---:|---:|');
+    for (const v of VARIANTS) {
+      const r = pick(v.key, w.key)!;
+      md.push(`| ${v.label.slice(0, 1)} | ${f1(r.m.cagrPct)} | ${f1(r.m.cagrAfterTaxPct)} | ${f1(r.m.mddPct)} | ${r.m.sharpe.toFixed(2)} | ${r.trades} |`);
+    }
+    const bm = bench[w.key];
+    md.push(`| SPY 보유 | ${f1(bm.cagrPct)} | ${f1(bm.cagrAfterTaxPct)} | ${f1(bm.mddPct)} | ${bm.sharpe.toFixed(2)} | 1 |`, '');
+  }
+  const years = [...new Set(Object.values(yearlyAll).flatMap((y) => Object.keys(y).map(Number)))].sort();
+  const cols = Object.keys(yearlyAll);
+  md.push('## 연도별 수익률 (전체 기간)', '', `| 연도 | ${cols.join(' | ')} |`, `|---|${cols.map(() => '---:').join('|')}|`);
+  for (const y of years) md.push(`| ${y} | ${cols.map((c) => (yearlyAll[c][y] !== undefined ? f1(yearlyAll[c][y]) : '-')).join(' | ')} |`);
+  md.push('', `## 판정 (③, ${smoke ? '예시 데이터' : '뒤 구간 2021~'} 기준)`, '');
+  for (const c of checks) md.push(`- ${c.ok ? '✅' : '❌'} ${c.name}`);
+  md.push('', checks.every((c) => c.ok) ? '**세 가지를 모두 통과했어요. 소액 실전 운용으로 넘어갈 수 있어요.**' : '**하나라도 못 넘으면 실전 자동매매보다 SPY 보유가 낫다는 뜻이에요.**');
+  md.push('', '> 한계: ③의 재무 값은 중립값이라 엔진의 재무 점수는 쓰이지 않아요. 배당은 조정 가격에 포함되고 배당 원천징수는 반영하지 않았어요(SPY도 같은 조건). 환전 비용은 두 쪽에 똑같이 들어서 빼고 비교했어요.');
+
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'report.md'), md.join('\n') + '\n');
+  writeFileSync(join(outDir, 'report.json'), JSON.stringify({ lastDate, options: base, rows, bench, checks }, null, 2));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
+  console.log(`\n결과: ${join(outDir, 'report.md')}`);
+}
+
+if (cmd === 'fetch') doFetch();
+else doRun();
