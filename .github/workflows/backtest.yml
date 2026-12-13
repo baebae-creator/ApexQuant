@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/honest-backtest]
-    paths: ['scripts/backtest/**', '.github/workflows/backtest.yml']
+    paths: ['scripts/**', 'src/engine/**', 'src/lib/autoTrade/**', '.github/workflows/backtest.yml']
 
 permissions:
   contents: read
@@ -31,6 +31,16 @@ jobs:
         run: npx tsx scripts/backtest/run.ts run
       - name: Run all-in strategy backtest
         run: npx tsx scripts/backtest/run.ts allin
+      - name: All-in auto-trade DRY_RUN check (no broker keys, no orders)
+        run: npx tsx scripts/auto_trade.ts
+        env:
+          STRATEGY: ALLIN
+          TRADE_MODE: DRY_RUN
+          BROKER_PROVIDER: alpaca_paper
+          FORCE_RUN: '1'
+          TRADE_CAPITAL: '100000'
+          AUTO_TRADE_STATE: /tmp/allin_check.json
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       - uses: actions/upload-artifact@v4
         with:
           name: backtest-results

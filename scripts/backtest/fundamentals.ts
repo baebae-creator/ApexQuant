@@ -12,8 +12,15 @@ export { parseCompanyFacts, ttmAt, type Quarter, type Ttm } from '../../src/engi
 const UA = `ApexQuant ${(process.env.SEC_USER_AGENT || 'baebae-creator@users.noreply.github.com').replace(/[^\x20-\x7E]/g, '').trim()}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function fetchFundamentals(dir: string, tickers: string[]) {
-  mkdirSync(dir, { recursive: true });
+/** 파일 없이 종목별 분기 재무를 받는다(자동매매용) */
+export async function fetchFundamentalsMap(tickers: string[]): Promise<{ data: Record<string, Quarter[]>; missing: string[] }> {
+  const data: Record<string, Quarter[]> = {};
+  const missing = await fetchFundamentals(null, tickers, (t, q) => (data[t] = q));
+  return { data, missing };
+}
+
+export async function fetchFundamentals(dir: string | null, tickers: string[], onData?: (t: string, q: Quarter[]) => void) {
+  if (dir) mkdirSync(dir, { recursive: true });
   const head = { 'User-Agent': UA, Accept: 'application/json' };
   const mres = await fetch('https://www.sec.gov/files/company_tickers.json', { headers: head });
   if (!mres.ok) throw new Error(`SEC 종목표 ${mres.status}`);
@@ -27,8 +34,11 @@ export async function fetchFundamentals(dir: string, tickers: string[]) {
       continue;
     }
     const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(c).padStart(10, '0')}.json`, { headers: head });
-    if (res.ok) writeFileSync(join(dir, `${t}.json`), JSON.stringify(parseCompanyFacts(await res.json())));
-    else missing.push(t);
+    if (res.ok) {
+      const q = parseCompanyFacts(await res.json());
+      if (dir) writeFileSync(join(dir, `${t}.json`), JSON.stringify(q));
+      onData?.(t, q);
+    } else missing.push(t);
     await sleep(150); // SEC 요청 한도(초당 10회) 아래로
   }
   return missing;

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fetchSymbol, loadBars } from './data';
 import { DEFAULT_OPTIONS, buyAndHold, metrics, simulate, type Bars, type MarketHistory, type Metrics, type Seed, type SimOptions } from './sim';
 import { APP_SEEDS, APP_STOCKS, INFRA_2015, VACCINES_2020, Y2015_SEEDS, allSymbols, fundamentalTickers } from './universes';
-import { ALLIN_DEFAULTS, simulateAllIn, type AllInData, type AllInOptions } from './allin';
+import { ALLIN_DEFAULTS, simulateAllIn, yearlyReturns, type AllInData, type AllInOptions } from './allin';
 import { fetchFundamentals, loadFundamentals } from './fundamentals';
 
 const args = process.argv.slice(2);
@@ -228,10 +228,13 @@ function doAllIn() {
       if (w.key === 'all') {
         for (const [s, k] of Object.entries(r.sleeves)) if (k.buys) console.log(`진단 ${v.key} | ${s} | 매수 ${k.buys} 매도 ${k.sells} 실현 $${Math.round(k.realized).toLocaleString()} 보유평가 $${Math.round(k.open).toLocaleString()} | ${k.tickers.join(',')}`);
         console.log(`진단 ${v.key} | 지수 통과 ${r.oriChecks.passed} · 실적 탓에 막힘 ${r.oriChecks.blockedByFundamentals} · 재무 없음 ${r.oriChecks.noData}`);
+        if (v.key === 'full-infra') console.log(`연도별 full-infra ${JSON.stringify(Object.fromEntries(Object.entries(yearlyReturns(r, ALLIN_DEFAULTS.capital)).map(([y, p]) => [y, Math.round(p * 10) / 10])))} 최종 $${Math.round(r.finalAfterTax).toLocaleString()} 세후`);
         if (v.key === 'full-infra') for (const l of r.log.filter((x) => / (BTC|XRP) /.test(x))) console.log(`기록 ${l}`);
       }
     }
-    const bm = metrics(buyAndHold(hist, { ...benchOpt, start: w.start, end: w.end, minHistory: 1 }), benchOpt.capital);
+    const bres = buyAndHold(hist, { ...benchOpt, start: w.start, end: w.end, minHistory: 1 });
+    const bm = metrics(bres, benchOpt.capital);
+    if (w.key === 'all') console.log(`연도별 SPY ${JSON.stringify(Object.fromEntries(Object.entries(bm.yearly).map(([y, p]) => [y, Math.round(p * 10) / 10])))}`);
     md.push(`| SPY 보유 | ${f1(bm.cagrPct)} | ${f1(bm.cagrAfterTaxPct)} | ${f1(bm.mddPct)} | ${bm.sharpe.toFixed(2)} |`, '');
     console.log(`${w.label} | SPY | CAGR ${f1(bm.cagrPct)} 세후 ${f1(bm.cagrAfterTaxPct)} MDD ${f1(bm.mddPct)} 샤프 ${bm.sharpe.toFixed(2)}`);
   }
