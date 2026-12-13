@@ -48,12 +48,6 @@ export function EngineScreen() {
   const regimeTone = REGIME_COLOR[regime];
   const executedToday = state.signals.filter((s) => s.status === 'executed' && s.day === dayKey());
   const sectorLabel = (s: string) => t(SECTOR_LABEL_KEY[s] ?? s);
-  const krwBig = (v: number, l: 'en' | 'ko') =>
-    l === 'ko'
-      ? `₩${Math.round(v / 1e8).toLocaleString()}억`
-      : v >= 1e12
-        ? `₩${(v / 1e12).toFixed(2)}T`
-        : `₩${(v / 1e9).toFixed(1)}B`;
   const eventTitle = (e: EngineEvent) => t(signalTitleKey(e.action), { n: e.step ?? 1 });
   const eventReason = (e: EngineEvent) =>
     e.reasonCode
@@ -495,6 +489,9 @@ export function EngineScreen() {
         <SectionTitle label={t('engine.backtest').toUpperCase()} />
         <Card pad={15} tone="green">
           <Text style={[T.micro, { fontSize: 9, color: C.greenBright }]}>{t('engine.verified').toUpperCase()}</Text>
+          <Text style={[T.bodySm, { fontSize: 11.5, lineHeight: 16, color: C.text, fontWeight: '700', marginTop: 4 }]}>
+            {t('engine.backtestStrategy')}
+          </Text>
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 11 }}>
             {BACKTESTS.map((b) => (
               <View key={b.key} style={styles.btBox}>
@@ -502,14 +499,14 @@ export function EngineScreen() {
                   {t(b.labelKey)}
                 </Text>
                 <Text style={[T.num, { marginTop: 3, color: C.greenBright, fontSize: 20 }]} numberOfLines={1}>
-                  {b.cagrPct.toFixed(2)}%
+                  +{b.cagrPct.toFixed(2)}%
                 </Text>
                 <Text style={[T.meta, { fontSize: 9, marginTop: 1 }]}>{t('engine.cagr')}</Text>
                 <Text style={[T.meta, { fontSize: 9.5, marginTop: 6, color: C.redBright }]} numberOfLines={1}>
                   {t('engine.mdd')} {b.mddPct.toFixed(1)}%
                 </Text>
                 <Text style={[T.meta, { fontSize: 9, marginTop: 2 }]} numberOfLines={1}>
-                  {krwBig(b.startKrw, lang)} → {krwBig(b.finalKrw, lang)}
+                  {t('engine.spyHold', { cagr: b.spyCagrPct.toFixed(1) })}
                 </Text>
               </View>
             ))}
@@ -519,17 +516,7 @@ export function EngineScreen() {
             <AnnualBars data={ANNUAL_RETURNS.map((a) => ({ year: a.year, pct: a.pct }))} />
           </View>
           <Divider style={{ marginVertical: 12 }} />
-          {BACKTESTS.map((b) => (
-            <View key={b.key} style={{ marginBottom: 5 }}>
-              <Text style={[T.meta, { fontSize: 10, lineHeight: 15 }]}>
-                <Text style={{ color: C.text, fontWeight: '700' }}>{t(b.labelKey)}</Text> ·{' '}
-                {t('engine.vsSpy', { cagr: b.spyCagrPct.toFixed(1), mdd: b.spyMddPct.toFixed(1) })}
-                {b.dipBuys !== undefined
-                  ? ` · ${t('engine.allinTrades', { buys: b.dipBuys, sells: b.dipSells ?? 0, btc: b.btcCycles ?? 0, pan: b.pandemicSells ?? 0 })}`
-                  : ''}
-              </Text>
-            </View>
-          ))}
+          <Text style={[T.meta, { fontSize: 10, lineHeight: 15, color: C.textSub }]}>{t('engine.backtestNote')}</Text>
           <Text style={[T.meta, { fontSize: 9.5, lineHeight: 14, marginTop: 8, color: C.textFaint }]}>{t('engine.disclaimerBacktest')}</Text>
         </Card>
       </View>

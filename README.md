@@ -152,16 +152,27 @@ Do not wire it into `step()` / scans without a new backtest that beats the prove
 
 ### Backtest (verified)
 
-| Period | CAGR | Max drawdown | Long entries / +400% exits | Bounce |
+App card data — **3중 엔진 + BTC 4년 주기 + 신기술 2% 영구 보유** (2026-12-13,
+`scripts/backtest/triple_btc_forever_1970.py`; same rules as `src/engine/tripleEngine.ts`),
+$100,000 start, 0.25% equity / 0.05% crypto fees, MMF 3.5%/yr, pre-tax:
+
+| Period | CAGR | Max drawdown | S&P 500 hold | Final |
 |---|---|---|---|---|
-| 2015–2026 | **30.87%** | −31.32% | 44 / 31 | 5W · 4L |
-| 1970–2026 | **12.18%** | −56.70% | 221 / 183 | 26W · 20L |
+| 1970–2026 (57 yrs) | **23.37%** | −45.92% | +9.04% (−55.19%) | $15,611,602,859 |
+| 2015–2026 (11 yrs) | **45.99%** | −40.71% | +12.70% (−33.72%) | $9,157,222 |
 
-Annual returns 2016–2026: +15.72, +37.80, −3.39, +71.14, +68.79, +40.94, +64.86, −4.93,
-+11.22, +18.50, +45.06 (%).
+Annual returns 2015–2026: +12.1, +66.1, +564.7, +1.2, +26.5, +104.6, +49.3, −6.2, +51.6,
++71.4, +12.4, −6.1 (%). These are the numbers rendered in the Engine tab's backtest card
+(`src/data/backtest.ts`, guarded by `test/backtestCard.test.ts`).
 
-Backtests are hypothetical and include survivorship bias (today's winners were in the universe);
-they exclude taxes, slippage and fees. Past performance does not predict future results.
+Earlier run from the in-repo simulator (`scripts/backtest/run.ts`, 1억 원 start, after tax):
+2015–2026 **30.87%** / −31.32% (44 long entries / 31 exits, 5W·4L bounce), 1970–2026
+**12.18%** / −56.70% (221 / 183, 26W·20L); annual 2016–2026: +15.72, +37.80, −3.39, +71.14,
++68.79, +40.94, +64.86, −4.93, +11.22, +18.50, +45.06 (%).
+
+Both are hypothetical. Survivorship bias (today's large caps are the universe) and the 2017
+bitcoin spike (+565%) inflate the raw 2015–2026 number — after tax and slippage a realistic
+live expectation is 15–25% a year. Past performance does not predict future results.
 
 ---
 
@@ -169,8 +180,8 @@ they exclude taxes, slippage and fees. Past performance does not predict future 
 
 ```bash
 npm install
-npm test                 # 71 unit tests: engine + presets/rules + broker + indicators + scaler
-                         # + briefing / allocation / 12-sector heatmap (node:test + tsx)
+npm test                 # 126 unit tests: engine + presets/rules + broker + indicators + scaler
+                         # + briefing / allocation / 12-sector heatmap / backtest card (node:test + tsx)
 npx tsc --noEmit         # 0 errors
 npm run web              # web preview
 npx expo run:android     # local Android build (needs SDK)

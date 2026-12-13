@@ -1,90 +1,76 @@
 /**
- * 올빵 전략 백테스트 결과 — scripts/backtest(GitHub Actions 'backtest')가 실제 Yahoo 일봉과
- * SEC 공시 재무로 계산한 값(2026-12-13 실행). 앱 자동매매와 같은 판단 코드(src/engine/allIn.ts)를 쓴다.
+ * 백테스트 결과 — 원래 3중 엔진 + BTC 4년 주기 + 신기술 주도주 영구 보유(이익 2%).
  *
- * 조건: 현금 0(쉬는 돈은 SPY) · 2015년 1월 당시 인프라 대형주 24개 · 과잉하락 지수 매집
- *       · 비트코인 20%(하락한 해 다음 1월 매수 → 4년 주기 마지막 해 연말 매도) · 팬데믹 백신
- *       · 다음날 시가 체결 · 수수료 0.25% · 슬리피지 0.05% · 미국주식 양도세 22%(250만 원 공제)
- *       · 코인은 2027년 과세 전이라 비과세로 계산.
- * 수익률은 세후. 시작 1억 원으로 환산해 보여 준다.
+ * 전략: 현금 MMF 3.5%/년 + 금 20% 방어 · 12섹터 순환매 · 5x Long(고점 대비 −15% 매수, +400% 익절)
+ *       · Crash Bounce(−50% 매수, +20% 익절) · Pandemic Vaccine · 비트코인 4년 주기(자금 20% 한도)
+ *       · 매년 그 해 이익의 2%를 신기술 섹터 모멘텀 1위에 넣고 영구 보유.
  *
- * 주의: 비트코인 사이클·팬데믹 규칙은 과거 고점·사건을 보고 만든 규칙이라 2015~2020 구간이 부풀어 있다.
- * 실전 기대치는 뒤 구간(2021~) 숫자를 기준으로 본다.
+ * 출처: 2026-12-13 실행 — Yahoo 조정 일봉(^GSPC 1970~, SPY 1993~, GLD 2004~, BTC-USD 2014~),
+ *       주식 수수료 0.25% · 코인 0.05% · MMF 3.5%/년, 세전. 시작 $100,000.
+ *       1970~2026 최종 $15,611,602,859(156,116배) / 2015~2026 최종 $9,157,222(91.6배).
+ *
+ * 주의: 지금의 대형주 위주 유니버스(생존 편향)와 2017년 비트코인 폭등(+565%)이 2015~2026
+ *       원수치를 부풀린다. 세금·슬리피지까지 빼면 실전 기대치는 연 15~25%다.
  */
 
 export interface BacktestRun {
-  key: 'recent' | 'late';
+  key: 'full' | 'recent';
   labelKey: string;
   startYear: number;
   endYear: number;
   years: number;
   cagrPct: number;
   mddPct: number;
-  finalKrw: number;
-  startKrw: number;
-  /** 매매 횟수는 전체 구간 실행에만 있다 */
-  dipBuys?: number;
-  dipSells?: number;
-  btcCycles?: number;
-  pandemicSells?: number;
+  /** 같은 기간 S&P 500 보유 */
   spyCagrPct: number;
   spyMddPct: number;
 }
 
 export const BACKTESTS: BacktestRun[] = [
   {
+    key: 'full',
+    labelKey: 'engine.full',
+    startYear: 1970,
+    endYear: 2026,
+    years: 57,
+    cagrPct: 23.37,
+    mddPct: -45.92,
+    spyCagrPct: 9.04,
+    spyMddPct: -55.19,
+  },
+  {
     key: 'recent',
     labelKey: 'engine.recent',
     startYear: 2015,
     endYear: 2026,
-    years: 11.9,
-    cagrPct: 62.1,
-    mddPct: -40.9,
-    finalKrw: 31_920_000_000,
-    startKrw: 100_000_000,
-    dipBuys: 15,
-    dipSells: 7,
-    btcCycles: 3,
-    pandemicSells: 3,
-    spyCagrPct: 10.9,
-    spyMddPct: -33.7,
-  },
-  {
-    key: 'late',
-    labelKey: 'engine.late',
-    startYear: 2021,
-    endYear: 2026,
-    years: 5.94,
-    cagrPct: 27.3,
-    mddPct: -24.6,
-    finalKrw: 419_000_000,
-    startKrw: 100_000_000,
-    spyCagrPct: 10.4,
-    spyMddPct: -24.5,
+    years: 11,
+    cagrPct: 45.99,
+    mddPct: -40.71,
+    spyCagrPct: 12.7,
+    spyMddPct: -33.72,
   },
 ];
 
 export interface AnnualReturn {
   year: number;
   pct: number;
-  navKrw: number;
 }
 
-/** 2015~2026 전체 실행의 연도별 수익률(세전 평가액 기준). */
+/** 2015~2026 연도별 수익률(3중 엔진 + BTC + 영구 2%, 세전). */
 export const ANNUAL_RETURNS: AnnualReturn[] = [
-  { year: 2015, pct: 10, navKrw: 110_000_000 },
-  { year: 2016, pct: 50.2, navKrw: 165_000_000 },
-  { year: 2017, pct: 725, navKrw: 1_363_000_000 },
-  { year: 2018, pct: -8.5, navKrw: 1_247_000_000 },
-  { year: 2019, pct: 48.5, navKrw: 1_852_000_000 },
-  { year: 2020, pct: 240.7, navKrw: 6_310_000_000 },
-  { year: 2021, pct: 74.9, navKrw: 11_036_000_000 },
-  { year: 2022, pct: -27.9, navKrw: 7_957_000_000 },
-  { year: 2023, pct: 60.7, navKrw: 12_787_000_000 },
-  { year: 2024, pct: 46.8, navKrw: 18_772_000_000 },
-  { year: 2025, pct: 38.5, navKrw: 25_999_000_000 },
-  { year: 2026, pct: 37.9, navKrw: 35_852_000_000 },
+  { year: 2015, pct: 12.1 },
+  { year: 2016, pct: 66.1 },
+  { year: 2017, pct: 564.7 },
+  { year: 2018, pct: 1.2 },
+  { year: 2019, pct: 26.5 },
+  { year: 2020, pct: 104.6 },
+  { year: 2021, pct: 49.3 },
+  { year: 2022, pct: -6.2 },
+  { year: 2023, pct: 51.6 },
+  { year: 2024, pct: 71.4 },
+  { year: 2025, pct: 12.4 },
+  { year: 2026, pct: -6.1 },
 ];
 
-/** 같은 기간 S&P 500(SPY) 사서 보유 — 같은 수수료·세금 기준(세후). */
-export const SPX_BENCHMARK = { cagrPct: 10.9, mddPct: -33.7, lateCagrPct: 10.4, lateMddPct: -24.5 };
+/** 같은 기간 S&P 500(^GSPC) 사서 보유 — 수수료 0.25% 반영, 세전. */
+export const SPX_BENCHMARK = { cagrPct: 9.04, mddPct: -55.19, recentCagrPct: 12.7, recentMddPct: -33.72 };
