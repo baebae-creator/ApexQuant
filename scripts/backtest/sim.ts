@@ -23,13 +23,8 @@ import {
 import { computeIndicators } from '../../src/lib/quotes';
 import { isActionable } from '../../src/lib/strategy';
 
-export interface Bars {
-  dates: string[]; // YYYY-MM-DD (뉴욕 기준)
-  open: number[];
-  high: number[];
-  low: number[];
-  close: number[];
-}
+import type { Bars } from '../../src/engine/bars';
+export type { Bars };
 
 export interface Seed {
   ticker: string;

@@ -197,9 +197,9 @@ function doAllIn() {
   const variants: { key: string; label: string; data: AllInData; opt: Partial<AllInOptions> }[] = [
     { key: 'full-infra', label: 'A 전체 전략 · 2015년 당시 인프라주', data: infra, opt: {} },
     { key: 'full-app', label: 'B 전체 전략 · 앱 종목(결과 알고 고름)', data: app, opt: {} },
-    { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { cryptoShare: 0, pandemics: [] } },
-    { key: 'full-noori', label: 'E 전체 전략 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { requireFundamentals: false } },
-    { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { cryptoShare: 0, pandemics: [], requireFundamentals: false } },
+    { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { btcShare: 0, pandemics: [] } },
+    { key: 'full-noxrp', label: 'E 전체 전략 · 리플 없이', data: infra, opt: { xrpEnabled: false } },
+    { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { btcShare: 0, pandemics: [], requireFundamentals: false } },
   ];
   const wins = [
     { key: 'all', label: '전체 2015~', start: '2015-01-02', end: lastDate },
@@ -215,7 +215,7 @@ function doAllIn() {
       return Math.max(0, last) / 100 / 252;
     });
   };
-  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 비트코인 20% · 팬데믹, 리플 제외)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
+  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 비트코인/리플 20% · 팬데믹)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
   const benchOpt = { ...DEFAULT_OPTIONS };
   const hist: MarketHistory = { bars: {}, spx, vix: spx, spy, irx, fx: fxb };
   for (const w of wins) {
@@ -228,7 +228,7 @@ function doAllIn() {
       if (w.key === 'all') {
         for (const [s, k] of Object.entries(r.sleeves)) if (k.buys) console.log(`진단 ${v.key} | ${s} | 매수 ${k.buys} 매도 ${k.sells} 실현 $${Math.round(k.realized).toLocaleString()} 보유평가 $${Math.round(k.open).toLocaleString()} | ${k.tickers.join(',')}`);
         console.log(`진단 ${v.key} | 지수 통과 ${r.oriChecks.passed} · 실적 탓에 막힘 ${r.oriChecks.blockedByFundamentals} · 재무 없음 ${r.oriChecks.noData}`);
-        if (v.key === 'full-infra') for (const l of r.log.filter((x) => !x.includes('SPY'))) console.log(`기록 ${l}`);
+        if (v.key === 'full-infra') for (const l of r.log.filter((x) => / (BTC|XRP) /.test(x))) console.log(`기록 ${l}`);
       }
     }
     const bm = metrics(buyAndHold(hist, { ...benchOpt, start: w.start, end: w.end, minHistory: 1 }), benchOpt.capital);
