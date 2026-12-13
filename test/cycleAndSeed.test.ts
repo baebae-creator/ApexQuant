@@ -2,7 +2,7 @@
  * 2026-12-13 사용자 규칙 검증.
  *  ① 비트코인 4년 주기 — 하락한 해(2018·2022·2026…) 다음 해 1월 매수, 주기 마지막 해
  *     (2017·2021·2025…) 12월 20일 이후 매도, 하락한 해는 STRICT_NO_HOLD, 자금 20% 한도.
- *  ② 신기술 주도주 영구 보유 — 그 해 이익의 2%를 신기술 섹터 1위에 넣고 팔지 않는다.
+ *  ② 신기술 주도주 영구 보유 — 그 해 이익의 25%를 신기술 섹터 1위에 넣고 팔지 않는다.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -155,7 +155,11 @@ test('신기술 주도주: 신기술 섹터 중 모멘텀 1위만 고른다', ()
   assert.equal(pickForeverTechLeader([{ ticker: 'COST', sector: 'CONSUMER', growthMomentumScore: 99, qualityScore: 95 }]), null);
 });
 
-test('영구 보유 씨앗: 그 해 이익의 2%만, 이익이 없으면 심지 않는다', () => {
+test('영구 보유 기본 비율은 이익의 25% (0.25)', () => {
+  assert.equal(defaultStrategyConfig(100_000).foreverTechSeedRatio, 0.25);
+});
+
+test('영구 보유 씨앗: 그 해 이익의 25%만, 이익이 없으면 심지 않는다', () => {
   const engine = new GuruPickTripleEngine(cfg());
   const prices = { NVDA: 100 };
 
@@ -171,11 +175,12 @@ test('영구 보유 씨앗: 그 해 이익의 2%만, 이익이 없으면 심지 
   const event = engine.seedForeverTech({ year: 2026, annualProfit: 10_000, alreadyThisYear: false, leaderTicker: 'NVDA', leaderSector: 'SEMICONDUCTOR' }, prices);
   assert.ok(event);
   assert.equal(event!.action, 'SEED_FOREVER_TECH');
-  assert.equal(event!.amount, 200); // 10,000 × 2%
+  assert.equal(event!.amount, 2_500); // 10,000 × 25%
+  assert.equal(event!.reasonParams?.pct, 25);
   assert.equal(engine.positions.length, 1);
   assert.equal(engine.positions[0].track, 'FOREVER_TECH');
   assert.equal(engine.positions[0].openedYear, 2026);
-  assert.equal(engine.cash, 100_000 - 200);
+  assert.equal(engine.cash, 100_000 - 2_500);
 
   // 같은 해에 두 번 심지 않는다
   assert.equal(
@@ -227,7 +232,7 @@ test('step(): 영구 보유 씨앗이 이벤트로 나오고 applySignal 로 집
   });
   const seed = res.events.find((e) => e.action === 'SEED_FOREVER_TECH');
   assert.ok(seed, res.events.map((e) => e.action).join(','));
-  assert.equal(seed!.amount, 400);
+  assert.equal(seed!.amount, 5_000); // 20,000 × 25%
 
   const live = new GuruPickTripleEngine(cfg());
   const applied = live.applySignal(seed!, 100, { NVDA: 100 });

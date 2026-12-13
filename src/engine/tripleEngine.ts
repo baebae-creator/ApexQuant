@@ -155,7 +155,7 @@ export interface StrategyConfig {
   withdrawalOrder: ('CASH_MMF' | 'GOLD')[];
   /** 앱 적응값 — Python 의 `funded >= 10_000`(원) 을 USD 계좌에 맞게 바꾼 값. */
   minOrderNotional: number;
-  /** 신기술 주도주 영구 보유 — 그 해 이익의 2%를 씨앗으로 넣는다. */
+  /** 신기술 주도주 영구 보유 — 그 해 이익의 25%를 씨앗으로 넣는다. */
   foreverTechSeedRatio: number;
 }
 
@@ -215,7 +215,7 @@ export function defaultStrategyConfig(totalCapital = 100_000): StrategyConfig {
     bounceStopLossPct: -0.15,
     withdrawalOrder: ['CASH_MMF', 'GOLD'],
     minOrderNotional: 10,
-    foreverTechSeedRatio: 0.02,
+    foreverTechSeedRatio: 0.25,
   };
 }
 
@@ -334,11 +334,12 @@ export class BitcoinCyclePolicy {
 }
 
 // =============================================================================
-// 2-1. 신기술 주도주 영구 보유 (매년 그 해 이익의 2% → 신기술 섹터 1위)
+// 2-1. 신기술 주도주 영구 보유 (매년 그 해 이익의 25% → 신기술 섹터 1위)
 // =============================================================================
 //
-// 사용자 규칙(2026-12-13 추가): "매년 신기술 섹터가 나오면 수익금의 2%를 수익금 섹터 주도주에
-// 넣고 가만히 계속 냅두기". 그래서 FOREVER_TECH 포지션은 손절·+400% 익절·구조적 청산 대상이 아니다.
+// 사용자 규칙(2026-12-13 추가, 2026-12-13 25%로 확정): "매년 신기술 섹터가 나오면 수익금의
+// 25%를 수익금 섹터 주도주에 넣고 가만히 계속 냅두기". 그래서 FOREVER_TECH 포지션은 손절·
+// +400% 익절·구조적 청산 대상이 아니다.
 
 /** 신기술 섹터 — 이 중 그해 모멘텀 1위 종목을 영구 보유한다. */
 export const EMERGING_TECH_SECTORS = [
@@ -1103,7 +1104,7 @@ export class GuruPickTripleEngine {
   }
 
   /**
-   * 신기술 주도주 영구 보유 씨앗 — 그 해 이익의 2%로 산다. 만든 뒤에는 손대지 않는다:
+   * 신기술 주도주 영구 보유 씨앗 — 그 해 이익의 25%로 산다. 만든 뒤에는 손대지 않는다:
    * managePositions 가 FOREVER_TECH 를 건너뛰므로 +400% 익절·손절·구조적 청산이 없다.
    * 이익이 0 이하거나 올해 이미 심었으면 아무 것도 하지 않는다.
    */
@@ -1451,7 +1452,7 @@ export class GuruPickTripleEngine {
 
     for (const s of snapshots) events.push(...this.managePositions(s, year, options.now));
     for (const s of snapshots) events.push(...this.evaluateEntries(s, prices, year, options.now));
-    // 신기술 주도주 영구 보유 — 그 해 이익의 2%, 한 해에 한 번만.
+    // 신기술 주도주 영구 보유 — 그 해 이익의 25%, 한 해에 한 번만.
     if (options.foreverTech) {
       const seed = this.seedForeverTech(options.foreverTech, prices);
       if (seed) events.push(seed);

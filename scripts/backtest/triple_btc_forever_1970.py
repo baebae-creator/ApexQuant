@@ -109,12 +109,12 @@ def run_triple_forever(start_date='1970-01-02', use_forever_tech=True, use_btc=T
             
         nav = calc_nav()
         
-        # Year rollover -> Forever Tech 2% of annual profit on last/first day
+        # Year rollover -> Forever Tech 25% of annual profit on last/first day
         if d.year != current_year:
             annual_profit = nav - year_start_nav
             if use_forever_tech and annual_profit > 0 and current_year not in forever_done_year:
                 forever_done_year.add(current_year)
-                seed_amt = annual_profit * 0.02
+                seed_amt = annual_profit * 0.25
                 # Find #1 tech leader available on date d (6m + 12m momentum)
                 best_t, best_score = None, -1e9
                 for t in TECH_POOL:
@@ -239,10 +239,10 @@ def st(s):
     return s.iloc[-1], cagr, mdd
 
 for nm, s in [
-    ("1970~2026 원래3중엔진+BTC+신기술2%영구", s_full),
-    ("1970~2026 원래3중엔진+BTC(영구2%제외)", s_nofor),
+    ("1970~2026 원래3중엔진+BTC+신기술25%영구", s_full),
+    ("1970~2026 원래3중엔진+BTC(영구25%제외)", s_nofor),
     ("1970~2026 SPY(^GSPC) 단순보유", s_spy_70),
-    ("2015~2026 원래3중엔진+BTC+신기술2%영구", s_2015),
+    ("2015~2026 원래3중엔진+BTC+신기술25%영구", s_2015),
     ("2015~2026 SPY 단순보유", s_spy_15),
 ]:
     fin, c, m = st(s)
@@ -253,7 +253,7 @@ for y, tk, amt in flog:
     if y in (1971, 1975, 1980, 1985, 1991, 1995, 1999, 2003, 2009, 2013, 2017, 2020, 2023, 2024, 2025):
         print(f"  {y}: {tk} (${amt:,.0f})")
 
-print("\nYEARLY_1970_2026 (3중+BTC+영구2% vs 영구제외 vs SPY):")
+print("\nYEARLY_1970_2026 (3중+BTC+영구25% vs 영구제외 vs SPY):")
 p1, p2, p3 = START_CAP, START_CAP, START_CAP
 for y in sorted(s_full.index.year.unique()):
     v1 = s_full[s_full.index.year == y].iloc[-1]

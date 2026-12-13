@@ -65,10 +65,10 @@ export interface AutoTradeState {
   lastRunAt: string | null;
   createdAt: string;
   orders: OrderLog[];
-  /** 연초 NAV — 그 해 이익(영구 보유 2% 씨앗) 계산 기준. */
+  /** 연초 NAV — 그 해 이익(영구 보유 25% 씨앗) 계산 기준. */
   yearStartNav?: number;
   yearStartYear?: number;
-  /** 신기술 주도주 영구 보유(2%)를 심은 해. */
+  /** 신기술 주도주 영구 보유(25%)를 심은 해. */
   foreverTechYear?: number;
 }
 
@@ -420,7 +420,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   const prices: Record<string, number> = {};
   for (const s of snapshots) prices[s.ticker] = s.price;
 
-  // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 2%.
+  // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 25%.
   const yearStartNav =
     state.yearStartYear === year && typeof state.yearStartNav === 'number'
       ? state.yearStartNav

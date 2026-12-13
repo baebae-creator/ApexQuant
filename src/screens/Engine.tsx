@@ -162,7 +162,7 @@ export function EngineScreen() {
         <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 10 }]}>{t('engine.btcPolicyBody')}</Text>
       </Card>
 
-      {/* 신기술 주도주 영구 보유 — 매년 그 해 이익의 2% */}
+      {/* 신기술 주도주 영구 보유 — 매년 그 해 이익의 25% */}
       <Card style={{ marginTop: 12 }} pad={15}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, minWidth: 0 }}>
@@ -503,7 +503,7 @@ export function EngineScreen() {
                 </Text>
                 <Text style={[T.meta, { fontSize: 9, marginTop: 1 }]}>{t('engine.cagr')}</Text>
                 <Text style={[T.meta, { fontSize: 9.5, marginTop: 6, color: C.redBright }]} numberOfLines={1}>
-                  {t('engine.mdd')} {b.mddPct.toFixed(1)}%
+                  {t('engine.mdd')} {b.mddPct.toFixed(2)}%
                 </Text>
                 <Text style={[T.meta, { fontSize: 9, marginTop: 2 }]} numberOfLines={1}>
                   {t('engine.spyHold', { cagr: b.spyCagrPct.toFixed(1) })}

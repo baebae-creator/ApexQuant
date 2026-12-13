@@ -108,7 +108,7 @@ export interface Book {
   navHistory: NavPoint[];
   trades: TradeRecord[];
   lastAccrualDay: string;
-  /** 신기술 주도주 영구 보유(2% 씨앗)를 심은 해 — 한 해에 한 번만. */
+  /** 신기술 주도주 영구 보유(25% 씨앗)를 심은 해 — 한 해에 한 번만. */
   foreverTechYear?: number;
 }
 
@@ -145,7 +145,7 @@ export interface ScanInfo {
   vaccinePool: string[];
   offline: boolean;
   nav: number;
-  /** 신기술 주도주 영구 보유 — 올해 이익의 2% 씨앗 상태. */
+  /** 신기술 주도주 영구 보유 — 올해 이익의 25% 씨앗 상태. */
   foreverTech?: {
     year: number;
     seeded: boolean;
@@ -689,7 +689,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const priceMap: Record<string, number> = {};
         for (const s of snapshots) priceMap[s.ticker] = s.price;
 
-        // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 2%를 신기술 섹터 1위에 넣는다.
+        // 신기술 주도주 영구 보유 — 그 해 이익(연초 NAV 대비)의 25%를 신기술 섹터 1위에 넣는다.
         const year = now.getFullYear();
         const jan1 = new Date(year, 0, 1).getTime();
         const priorNav = [...prev.book.navHistory].reverse().find((p) => p.t < jan1);

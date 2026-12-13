@@ -152,18 +152,23 @@ Do not wire it into `step()` / scans without a new backtest that beats the prove
 
 ### Backtest (verified)
 
-App card data — **3중 엔진 + BTC 4년 주기 + 신기술 2% 영구 보유** (2026-12-13,
+App card data — **3중 엔진 + BTC 4년 주기 + 신기술 25% 영구 보유** (2026-12-13,
 `scripts/backtest/triple_btc_forever_1970.py`; same rules as `src/engine/tripleEngine.ts`),
 $100,000 start, 0.25% equity / 0.05% crypto fees, MMF 3.5%/yr, pre-tax:
 
 | Period | CAGR | Max drawdown | S&P 500 hold | Final |
 |---|---|---|---|---|
-| 1970–2026 (57 yrs) | **23.37%** | −45.92% | +9.04% (−55.19%) | $15,611,602,859 |
-| 2015–2026 (11 yrs) | **45.99%** | −40.71% | +12.70% (−33.72%) | $9,157,222 |
+| 1970–2026 (57 yrs) | **21.97%** | −51.55% | +9.04% (−55.19%) | $8,156,168,535 |
+| 2015–2026 (11 yrs) | **62.06%** | −43.18% | +12.70% (−33.72%) | $31,860,153 |
 
-Annual returns 2015–2026: +12.1, +66.1, +564.7, +1.2, +26.5, +104.6, +49.3, −6.2, +51.6,
-+71.4, +12.4, −6.1 (%). These are the numbers rendered in the Engine tab's backtest card
-(`src/data/backtest.ts`, guarded by `test/backtestCard.test.ts`).
+The seed ratio was raised from 2% to 25% on 2026-12-13 after a 2/10/25/50% sweep: the same run
+at 2% gave 23.34% / −46.00% (1970–2026) and 45.96% / −40.70% (2015–2026), at 50% the long-run
+CAGR fell to 17.73% and the recent MDD widened to −61.26% because too much cash is locked up
+for crash buying. Annual returns 2015–2026 at 25%: +7.2, +38.8, +673.1, −4.2, +33.7, +158.1,
++60.8, −29.3, +100.9, +151.9, +48.8, −2.1 (%). These are the numbers rendered in the Engine
+tab's backtest card (`src/data/backtest.ts`, guarded by `test/backtestCard.test.ts`). Note that
+at 25% the forever bucket ends up at ~90% of NAV over 2015–2026, so the book's swings follow the
+tech leaders (±150% years) — that is the trade-off the user chose.
 
 Earlier run from the in-repo simulator (`scripts/backtest/run.ts`, 1억 원 start, after tax):
 2015–2026 **30.87%** / −31.32% (44 long entries / 31 exits, 5W·4L bounce), 1970–2026
