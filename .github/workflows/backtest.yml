@@ -29,6 +29,8 @@ jobs:
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       - name: Run backtest
         run: npx tsx scripts/backtest/run.ts run
+      - name: Inspect today's signal data
+        run: npx tsx scripts/backtest/run.ts inspect AMAT LRCX ORCL CAT SPY
       - name: Run all-in strategy backtest
         run: npx tsx scripts/backtest/run.ts allin
       - name: All-in auto-trade DRY_RUN check (no broker keys, no orders)

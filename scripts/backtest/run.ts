@@ -7,7 +7,7 @@
  *
  * GitHub Actions 'backtest' 워크플로가 둘 다 실행하고 결과를 작업 요약에 붙인다.
  */
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchSymbol, loadBars } from './data';
 import { DEFAULT_OPTIONS, buyAndHold, metrics, simulate, type Bars, type MarketHistory, type Metrics, type Seed, type SimOptions } from './sim';
@@ -244,6 +244,24 @@ function doAllIn() {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
 }
 
-if (cmd === 'fetch') doFetch();
+/** 데이터 점검: 1년 고점(날짜)·최근 종가·조정 전 종가 */
+function doInspect() {
+  for (const t of args.slice(1).filter((a) => !a.startsWith('--'))) {
+    const raw = JSON.parse(readFileSync(join(dataDir, `${encodeURIComponent(t)}.json`), 'utf8'));
+    const r = raw.chart.result[0];
+    const b = loadBars(dataDir, t)!;
+    const n = b.dates.length - 1;
+    let pk = 0;
+    let pi = 0;
+    for (let i = Math.max(0, n - 251); i <= n; i++) if (b.high[i] > pk) ((pk = b.high[i]), (pi = i));
+    const rawClose: number[] = r.indicators.quote[0].close;
+    const rawHigh: number[] = r.indicators.quote[0].high;
+    const last = rawClose.length - 1;
+    console.log(`점검 ${t} | 1년 고점 ${b.dates[pi]} ${pk.toFixed(2)} | 최근 ${b.dates[n]} 종가 ${b.close[n].toFixed(2)} (${((b.close[n] / pk - 1) * 100).toFixed(0)}%) | 조정전 종가 ${rawClose[last]} | 최근 30일 조정전 최고 ${Math.max(...rawHigh.slice(-30).filter((x) => x != null)).toFixed(2)} | 분할 ${JSON.stringify(r.events?.splits ?? {}).slice(0, 120)}`);
+  }
+}
+
+if (cmd === 'inspect') doInspect();
+else if (cmd === 'fetch') doFetch();
 else if (cmd === 'allin') doAllIn();
 else doRun();
