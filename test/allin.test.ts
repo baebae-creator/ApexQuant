@@ -71,26 +71,20 @@ test('과잉하락 지수: 매출은 늘었는데 주가가 반토막 → 높은
   assert.equal(bad.ok, false);
 });
 
-test('비트코인: 최고가 대비 -65% 에 사고 다음 반감기에 판다 → 30% 조정에 리플 → 4배에 판다', () => {
-  const dates = calendar('2015-01-01', '2017-12-31');
+test('비트코인: 하락한 해 다음 1월에 사고 반감기에 판다(리플 기본 꺼짐)', () => {
+  const dates = calendar('2015-01-01', '2016-12-31');
   const spy = bars(dates, () => 100);
-  // 비트코인: 1000 → 300(-70%, 매수) → 600(반감기 2016-07-09 매도) → 800 고점 → 500(-37.5%, 리플 매수 신호)
-  const btcPx = (d: string) => (d < '2015-03-01' ? 1000 : d < '2016-01-01' ? 300 : d < '2016-08-01' ? 600 : d < '2016-10-01' ? 800 : 500);
-  const all = calendar('2014-06-01', '2017-12-31');
-  const btc = bars(all, (_, d) => btcPx(d));
-  // 리플: 1 → 2016-12 부터 5(4배 넘음)
-  const xrp = bars(all, (_, d) => (d < '2016-12-01' ? 1 : 5));
+  const all = calendar('2014-06-01', '2016-12-31');
+  const btc = bars(all, (_, d) => (d < '2016-01-01' ? 200 : 400));
+  const xrp = bars(all, () => 1);
   const r = simulateAllIn(
     { spx: spy, spy, stocks: {}, fundamentals: {}, btc, xrp, vaccines: {} },
     { ...ALLIN_DEFAULTS, start: '2015-01-02', stockFee: 0, stockSlip: 0, cryptoFee: 0, cryptoSlip: 0, pandemics: [] },
   );
-  const has = (re: RegExp) => r.log.some((l) => re.test(l));
-  assert.ok(has(/^2015-03-0\d 매수 BTC/), r.log.join('\n'));
-  assert.ok(has(/^2016-07-1\d 매도 BTC 반감기/), r.log.join('\n'));
-  assert.ok(has(/^2016-10-0\d 매수 XRP/), r.log.join('\n'));
-  assert.ok(has(/^2016-12-0\d 매도 XRP \+300%/), r.log.join('\n'));
-  assert.equal(r.sleeves.BTC.buys, 1);
-  assert.equal(r.sleeves.XRP.sells, 1);
+  assert.ok(r.log.some((l) => /^2015-01-0\d 매수 BTC/.test(l)), r.log.join('\n'));
+  assert.ok(r.log.some((l) => /^2016-07-1\d 매도 BTC 반감기/.test(l)), r.log.join('\n'));
+  assert.equal(r.sleeves.XRP.buys, 0);
+  assert.ok(Math.abs(r.finalPreTax / 100_000 - 1.2) < 0.01, `${r.finalPreTax}`); // 20% 를 넣고 2배
 });
 
 test('주식 매집: -50% 매수 → 5배면 매도 → 다시 50% 떨어질 때까지 안 산다', () => {

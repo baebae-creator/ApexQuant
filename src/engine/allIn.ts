@@ -5,11 +5,11 @@
  *  · 현금 0: 쉬는 돈은 전부 SPY. 사야 할 때 SPY 를 팔아 산다.
  *  · 주식 매집: 과잉하락 지수 통과 + 1년 고점 대비 -50/-60/-70% 에서 3번 매집,
  *    한 종목 최대 자금의 25%. 평균가의 5배(+400%)면 전부 매도 → 다시 50% 떨어질 때까지 대기.
- *  · 비트코인(자금 20%): 사상 최고가 대비 -65% 이상이면 한 번에 매수 → 다음 반감기에 매도
- *    → 다시 -65% 올 때까지 대기.
+ *  · 비트코인(자금 20%): 하락한 해(2018·2022·2026…)가 끝나면 다음 해 1월에 한 번에 매수
+ *    → 다음 반감기에 매도. (-65% 매수 규칙은 2026-12-13 시험 결과 더 나빠 되돌림)
  *  · 팬데믹: 선언 다음 거래일, SPY 에 쉬던 돈 전부를 백신 바스켓에 균등 매수 → +1000% 면 매도.
- *  · 리플: 반감기에 비트코인을 판 뒤, 비트코인이 판 뒤 최고가 대비 30% 조정이면 바로 매수
- *    (비트코인 몫 20%) → +300%(4배)면 매도. 반감기 한 번에 한 번만.
+ *  · 리플: 기본 꺼짐(xrpEnabled). 켜면 반감기 매도 뒤 비트코인 30% 조정에 매수 → +300% 매도.
+ *    2026-12-13 시험에서 2018년 매수분이 4배에 못 가 계속 묶여 손실이라 뺐다.
  *
  * 이 모듈은 '내일 낼 주문'만 만든다. 체결·수수료·세금은 호출하는 쪽(백테스트/러너)이 처리한다.
  */
@@ -27,7 +27,7 @@ export interface AllInRules {
   oriMin: number;
   requireFundamentals: boolean;
   btcShare: number;
-  btcDrawdown: number;
+  btcDownYears: number[];
   halvings: string[];
   xrpEnabled: boolean;
   xrpTrigger: number;
@@ -46,9 +46,9 @@ export const ALLIN_RULES: AllInRules = {
   oriMin: 50,
   requireFundamentals: true,
   btcShare: 0.2,
-  btcDrawdown: 0.65,
+  btcDownYears: [2014, 2018, 2022, 2026, 2030, 2034],
   halvings: ['2016-07-09', '2020-05-11', '2024-04-20', '2028-04-15', '2032-04-15'],
-  xrpEnabled: true,
+  xrpEnabled: false,
   xrpTrigger: 0.3,
   xrpTargetMult: 4,
   pandemics: ['2020-03-11'],
@@ -200,7 +200,7 @@ export function decideAllIn(holdings: AllInHolding[], memory: AllInMemory, v: Da
     });
   }
 
-  // 2) 비트코인: 사상 최고가 대비 -65% 매수 → 다음 반감기 매도
+  // 2) 비트코인: 하락한 해 다음 1월 매수 → 다음 반감기 매도
   if (v.btc) {
     mem.btcAth = Math.max(mem.btcAth, v.btc.high);
     const h = held('BTC', 'BTC');
@@ -212,10 +212,15 @@ export function decideAllIn(holdings: AllInHolding[], memory: AllInMemory, v: Da
         mem.btcBoughtAt = null;
         if (rules.xrpEnabled) mem.xrpWatchPeak = v.btc.high;
       }
-    } else if (!h && mem.btcArmed && mem.btcAth > 0 && v.btc.close <= mem.btcAth * (1 - rules.btcDrawdown)) {
-      orders.push({ side: 'BUY', ticker: 'BTC', sleeve: 'BTC', amount: v.nav * rules.btcShare, reason: `최고가 대비 -${Math.round((1 - v.btc.close / mem.btcAth) * 100)}%` });
-      mem.btcArmed = false;
-      mem.btcBoughtAt = v.date;
+    } else if (!h) {
+      const year = Number(v.date.slice(0, 4));
+      const key = `btc-buy:${year}`;
+      if (v.date.slice(5, 7) === '01' && rules.btcDownYears.includes(year - 1) && !mem.done.includes(key)) {
+        mem.done.push(key);
+        orders.push({ side: 'BUY', ticker: 'BTC', sleeve: 'BTC', amount: v.nav * rules.btcShare, reason: `하락한 해(${year - 1}) 다음 1월` });
+        mem.btcArmed = false;
+        mem.btcBoughtAt = v.date;
+      }
     }
   }
 

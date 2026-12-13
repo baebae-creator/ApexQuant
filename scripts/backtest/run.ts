@@ -198,7 +198,7 @@ function doAllIn() {
     { key: 'full-infra', label: 'A 전체 전략 · 2015년 당시 인프라주', data: infra, opt: {} },
     { key: 'full-app', label: 'B 전체 전략 · 앱 종목(결과 알고 고름)', data: app, opt: {} },
     { key: 'stock-infra', label: 'C 주식 매집만 · 2015년 당시 인프라주', data: infra, opt: { btcShare: 0, pandemics: [] } },
-    { key: 'full-noxrp', label: 'E 전체 전략 · 리플 없이', data: infra, opt: { xrpEnabled: false } },
+    { key: 'full-xrp', label: 'E 전체 전략 + 리플(30% 조정 매수·4배 매도)', data: infra, opt: { xrpEnabled: true } },
     { key: 'noori-infra', label: 'D 주식 매집만 · 과잉하락 지수 없이(-50%만)', data: infra, opt: { btcShare: 0, pandemics: [], requireFundamentals: false } },
   ];
   const wins = [
@@ -215,7 +215,7 @@ function doAllIn() {
       return Math.max(0, last) / 100 / 252;
     });
   };
-  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 비트코인/리플 20% · 팬데믹)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
+  const md: string[] = ['# 올빵 전략 백테스트 (현금 0 · 주식 매집 80% · 비트코인 20% · 팬데믹)', '', `데이터 마지막 날: ${lastDate} · 시작 $${ALLIN_DEFAULTS.capital.toLocaleString()} · 주식 수수료 0.25% · 코인 0.05% · 미국주식 양도세 22%(250만 원 공제, 코인은 2027년 전 비과세)`, ''];
   const benchOpt = { ...DEFAULT_OPTIONS };
   const hist: MarketHistory = { bars: {}, spx, vix: spx, spy, irx, fx: fxb };
   for (const w of wins) {
