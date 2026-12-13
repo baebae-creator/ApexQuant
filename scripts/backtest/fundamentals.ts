@@ -104,12 +104,15 @@ export function ttmAt(quarters: Quarter[], date: string, ago = 0): Ttm | undefin
 // --------------------------------------------------------------------------
 // 받기 (GitHub Actions 에서 실행)
 // --------------------------------------------------------------------------
-const UA = process.env.SEC_USER_AGENT || 'ApexQuant backtest github.com/baebae-creator/ApexQuant';
+const UA = process.env.SEC_USER_AGENT || 'ApexQuant backtest baebae-creator@users.noreply.github.com';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function fetchFundamentals(dir: string, tickers: string[]) {
   mkdirSync(dir, { recursive: true });
-  const map = (await (await fetch('https://www.sec.gov/files/company_tickers.json', { headers: { 'User-Agent': UA } })).json()) as Record<string, { cik_str: number; ticker: string }>;
+  const head = { 'User-Agent': UA, Accept: 'application/json' };
+  const mres = await fetch('https://www.sec.gov/files/company_tickers.json', { headers: head });
+  if (!mres.ok) throw new Error(`SEC 종목표 ${mres.status}`);
+  const map = (await mres.json()) as Record<string, { cik_str: number; ticker: string }>;
   const cik = new Map(Object.values(map).map((v) => [v.ticker.toUpperCase(), v.cik_str]));
   const missing: string[] = [];
   for (const t of tickers) {
@@ -118,7 +121,7 @@ export async function fetchFundamentals(dir: string, tickers: string[]) {
       missing.push(t);
       continue;
     }
-    const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(c).padStart(10, '0')}.json`, { headers: { 'User-Agent': UA } });
+    const res = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(c).padStart(10, '0')}.json`, { headers: head });
     if (res.ok) writeFileSync(join(dir, `${t}.json`), JSON.stringify(parseCompanyFacts(await res.json())));
     else missing.push(t);
     await sleep(150); // SEC 요청 한도(초당 10회) 아래로

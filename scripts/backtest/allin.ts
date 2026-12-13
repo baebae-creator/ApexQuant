@@ -358,7 +358,8 @@ export function simulateAllIn(data: AllInData, opt: AllInOptions = ALLIN_DEFAULT
 
     // 4-3) 팬데믹
     for (const p of opt.pandemics) {
-      if (d >= p && !done.has(`pan-${p}`)) {
+      // 선언 후 30일 안에 시작한 기간에서만(이미 지난 팬데믹을 뒤늦게 사지 않음)
+      if (d >= p && (Date.parse(d) - Date.parse(p)) / 86_400_000 <= 30 && !done.has(`pan-${p}`)) {
         done.add(`pan-${p}`);
         const names = Object.keys(data.vaccines).filter((t) => stockIdx[t](d) >= 0);
         for (const t of names) pending.push({ side: 'buy', ticker: t, sleeve: 'PANDEMIC', allPark: true, split: names.length, reason: '팬데믹 선언' });
