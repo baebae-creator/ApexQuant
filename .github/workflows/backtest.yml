@@ -4,6 +4,9 @@ name: backtest
 # 결과는 실행 화면의 요약(Summary)과 backtest-results 아티팩트에 남는다.
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/honest-backtest]
+    paths: ['scripts/backtest/**', '.github/workflows/backtest.yml']
 
 permissions:
   contents: read
