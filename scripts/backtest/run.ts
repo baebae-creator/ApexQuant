@@ -53,6 +53,10 @@ function loadHistory(seeds: Seed[]): MarketHistory {
     const b = loadBars(dataDir, s.ticker);
     if (b) bars[s.ticker] = b;
   }
+  // IBIT(2024 상장) 자리에 BTC-USD(2014-09~) 가격을 넣어 비트코인 사이클 전체를 계산한다.
+  // 실전 주문은 IBIT 이므로 수수료·세금은 미국주식 기준 그대로 둔다.
+  const btc = loadBars(dataDir, 'BTC-USD');
+  if (btc && bars.IBIT) bars.IBIT = btc;
   return { bars, spx: must('^GSPC'), vix: must('^VIX'), spy: must('SPY'), irx: loadBars(dataDir, '^IRX'), fx: loadBars(dataDir, 'KRW=X') };
 }
 
@@ -137,7 +141,7 @@ function doRun() {
   md.push(`# ApexQuant 정직한 백테스트`, '');
   md.push(`데이터 마지막 날: ${lastDate} · 시작 자본 $${base.capital.toLocaleString()} · 수수료 ${(base.commissionPct * 100).toFixed(2)}% · 슬리피지 ${(base.slippagePct * 100).toFixed(2)}% · 양도세 ${base.taxRate * 100}% (연 ${base.taxAllowanceKrw.toLocaleString()}원 공제)`, '');
   for (const v of VARIANTS) md.push(`- ${v.label}`);
-  md.push('- SPY 보유: 첫날 사서 끝까지 보유, 수수료·세금 같은 기준', '');
+  md.push('- SPY 보유: 첫날 사서 끝까지 보유, 수수료·세금 같은 기준', '- 비트코인(IBIT)은 2014-09 부터 BTC-USD 가격으로 계산(실주문은 IBIT, 미국주식 수수료·세금)', '');
   for (const w of windows(lastDate)) {
     md.push(`## ${w.label}`, '', '| 조건 | 연 수익률 | 세후 | 최대 낙폭 | 샤프 | 거래 수 |', '|---|---:|---:|---:|---:|---:|');
     for (const v of VARIANTS) {
