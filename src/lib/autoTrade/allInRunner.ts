@@ -12,7 +12,9 @@
  * · 비트코인은 증권사에서 살 수 있는 현물 ETF(IBIT)로 산다. 신호는 BTC-USD 가격으로 판단.
  * · DRY_RUN 은 주문을 보내지 않고 현재가로 체결된 것처럼 기록한다. LIVE 만 브로커로 보낸다.
  */
-import { ALLIN_INFRA, ALLIN_RULES, ALLIN_VACCINES, decideAllIn, emptyMemory, type AllInHolding, type AllInMemory, type AllInOrder, type AllInRules } from '../../engine/allIn';
+import { ALLIN_INFRA, ALLIN_RULES, ALLIN_VACCINES, emptyMemory, type AllInHolding, type AllInMemory, type AllInOrder, type AllInRules } from '../../engine/allIn';
+import { evaluateAllIn } from '../../strategy/allIn';
+import { DEFAULT_RISK_LIMITS, RiskGate, type RiskLedger, type RiskLimits, type RiskRejectCode } from '../risk';
 import type { Bars } from '../../engine/bars';
 import type { Quarter } from '../../engine/fundamentals';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
@@ -28,6 +30,8 @@ export interface AllInTradeState {
   lastRunAt: string | null;
   createdAt: string;
   orders: OrderLog[];
+  /** 일일 주문 카운터(리스크 게이트). */
+  risk?: RiskLedger;
 }
 
 export function emptyAllInState(cashUsd: number, now = new Date()): AllInTradeState {
@@ -55,6 +59,8 @@ export interface AllInRunInput {
   submit?: (intent: OrderIntent) => Promise<OrderResult>;
   caps: { minOrderNotional: number; maxOrderUsd: number };
   rules?: Partial<AllInRules>;
+  /** 주문 전 리스크 한도·확인 상태. */
+  risk?: { limits?: RiskLimits; liveConfirmed?: boolean; realMoney?: boolean };
   btcVehicle?: string;
   feePct?: number;
   universe?: string[];
@@ -83,6 +89,8 @@ export interface AllInReport {
   cash: number;
   holdings: { ticker: string; sleeve: string; shares: number; value: number; pnlPct: number }[];
   intents: AllInIntentOutcome[];
+  /** 리스크 게이트가 막은 주문. */
+  rejected: { ticker: string; side: 'BUY' | 'SELL'; reason: string; code: RiskRejectCode; detail: string }[];
   notes: string[];
   warnings: string[];
 }
@@ -105,7 +113,7 @@ export async function runAllIn(input: AllInRunInput): Promise<{ state: AllInTrad
   const universe = input.universe ?? ALLIN_INFRA;
   const vaccineList = input.vaccines ?? ALLIN_VACCINES;
   const session = marketSession(input.now);
-  const report: AllInReport = { provider: input.provider, mode: input.tradeMode, session, skipped: null, decidedOn: null, nav: input.state.cashUsd, cash: input.state.cashUsd, holdings: [], intents: [], notes: [], warnings: [] };
+  const report: AllInReport = { provider: input.provider, mode: input.tradeMode, session, skipped: null, decidedOn: null, nav: input.state.cashUsd, cash: input.state.cashUsd, holdings: [], intents: [], rejected: [], notes: [], warnings: [] };
   const done = (state: AllInTradeState, reason: string | null) => {
     report.skipped = reason;
     return { state, report };
@@ -154,22 +162,66 @@ export async function runAllIn(input: AllInRunInput): Promise<{ state: AllInTrad
   const prices: Record<string, number> = {};
   for (const h of holdings) if (px(h.ticker)) prices[h.ticker] = px(h.ticker);
   const navNow = cash + holdings.reduce((a, h) => a + h.shares * (px(h.ticker) ?? h.cost / Math.max(h.shares, 1e-12)), 0);
-  const decision = decideAllIn(holdings, input.state.memory, {
-    date: lastDate,
-    nav: navNow,
-    prices,
-    stocks,
-    btc: btcB && btcB.dates.length ? { close: btcB.close[0], high: btcB.high[0] } : undefined,
-    vaccines: vaccineList.filter((t) => px(t) > 0),
-  }, rules);
+  // 판단은 전략 모듈 하나 — 백테스트(scripts/backtest/allin.ts)와 같은 evaluateAllIn 을 쓴다.
+  const decision = evaluateAllIn({
+    holdings,
+    memory: input.state.memory,
+    view: {
+      date: lastDate,
+      nav: navNow,
+      prices,
+      stocks,
+      btc: btcB && btcB.dates.length ? { close: btcB.close[0], high: btcB.high[0] } : undefined,
+      vaccines: vaccineList.filter((t) => px(t) > 0),
+    },
+    rules,
+  });
   report.notes.push(...decision.checks.notes);
 
   const submit = input.submit ?? (input.adapter ? (i: OrderIntent) => input.adapter!.submitOrder(i) : null);
   const find = (sleeve: string, t: string) => holdings.find((h) => h.sleeve === sleeve && h.ticker === t);
 
+  // 리스크 게이트 — 올빵은 현금 0 규칙이라 종목 비중 상한은 기본으로 끈다(설정하면 켜진다).
+  const limits: RiskLimits = input.risk?.limits ?? { ...DEFAULT_RISK_LIMITS, maxSymbolWeight: 0 };
+  const gate = new RiskGate(limits, session.etDate, input.state.risk);
+  const liveConfirmed = input.risk?.liveConfirmed ?? false;
+  const realMoney = input.risk?.realMoney ?? (input.provider === 'kis_live' || input.provider === 'alpaca_live');
+
   const send = async (o: Pick<AllInOrder, 'ticker' | 'side' | 'sleeve' | 'reason'>, notional: number, qty?: number): Promise<{ ok: boolean; qty?: number; notional: number }> => {
     notional = round2(notional);
     if (notional < input.caps.minOrderNotional) return { ok: false, notional };
+    const sym = brokerTicker(o.ticker);
+    const price = px(o.ticker) ?? (qty && qty > 0 ? notional / qty : 0);
+    const held = find(o.sleeve, o.ticker);
+    const navNowGate = cash + holdings.reduce((a, h) => a + h.shares * (px(h.ticker) ?? 0), 0);
+    const verdict = gate.check(
+      {
+        ticker: sym,
+        side: o.side,
+        price,
+        referencePrice: price,
+        notional,
+        qty,
+        integerQty: true,
+      },
+      {
+        mode: input.tradeMode,
+        liveConfirmed,
+        realMoney,
+        navUsd: navNowGate,
+        cashUsd: cash,
+        heldQty: held?.shares,
+        heldValueUsd: held ? held.shares * (px(held.ticker) ?? 0) : 0,
+        // 주문가능수량은 브로커 어댑터(submitUsOrder)가 주문 직전에 직접 확인한다.
+        orderableQty: undefined,
+      },
+    );
+    if (!verdict.allowed) {
+      report.rejected.push({ ticker: sym, side: o.side, reason: o.reason, code: verdict.code ?? 'INVALID_ORDER', detail: verdict.detail });
+      log(`[rejected:${verdict.code}] ${o.side} ${sym} $${notional} — ${verdict.detail}`);
+      return { ok: false, notional };
+    }
+    if (verdict.notional !== undefined) notional = verdict.notional;
     if (input.tradeMode === 'DRY_RUN') {
       report.intents.push({ ticker: brokerTicker(o.ticker), side: o.side, sleeve: o.sleeve, reason: o.reason, notional, ok: true, status: 'SIMULATED', message: 'DRY_RUN — 주문을 보내지 않았습니다.' });
       log(`[dry-run] ${o.side} ${brokerTicker(o.ticker)} $${notional} (${o.reason})`);
@@ -251,7 +303,10 @@ export async function runAllIn(input: AllInRunInput): Promise<{ state: AllInTrad
     return { ticker: brokerTicker(h.ticker), sleeve: h.sleeve, shares: Math.round(h.shares * 10000) / 10000, value: round2(h.shares * p), pnlPct: h.cost > 0 ? round2(((h.shares * p) / h.cost - 1) * 100) : 0 };
   });
   report.nav = round2(cash + report.holdings.reduce((a, h) => a + h.value, 0));
-  return done({ ...input.state, cashUsd: cash, holdings, memory: decision.memory, slotRuns, lastRunAt: nowIso, orders }, null);
+  return done(
+    { ...input.state, cashUsd: cash, holdings, memory: decision.memory, slotRuns, lastRunAt: nowIso, orders, risk: gate.state },
+    null,
+  );
 }
 
 export function renderAllInSummary(r: AllInReport): string {
@@ -264,6 +319,7 @@ export function renderAllInSummary(r: AllInReport): string {
   } else lines.push('오늘은 주문이 없어요.');
   lines.push('', '| 종목 | 트랙 | 평가액 | 수익률 |', '|---|---|---:|---:|');
   for (const h of r.holdings) lines.push(`| ${h.ticker} | ${h.sleeve} | $${h.value.toLocaleString()} | ${h.pnlPct}% |`);
+  if (r.rejected.length) lines.push('', ...r.rejected.map((x) => `- ⛔ 위험 거부 ${x.side} ${x.ticker} (${x.reason}) — ${x.code}: ${x.detail}`));
   if (r.notes.length) lines.push('', ...r.notes.map((n) => `- ${n}`));
   if (r.warnings.length) lines.push('', ...r.warnings.map((w) => `- ⚠️ ${w}`));
   return lines.join('\n');

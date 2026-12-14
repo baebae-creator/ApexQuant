@@ -83,6 +83,8 @@ test('LIVE: 매도가 매수보다 먼저 나가고, 비트코인 주문은 IBIT
     submit,
     caps,
     universe: ['MU'],
+    // 2026-12-14부터 실계좌 LIVE 는 명시 확인이 있어야 주문이 나간다.
+    risk: { liveConfirmed: true },
   });
   assert.equal(report.skipped, null, String(report.skipped));
   assert.deepEqual(sent.map((s) => `${s.side} ${s.ticker}`), ['SELL SPY', 'BUY IBIT']);

@@ -12,8 +12,12 @@
 import {
   type BrokerAdapter,
   type BrokerId,
+  type BrokerRiskCapabilities,
+  type OpenOrderInfo,
   type OrderIntent,
   type OrderResult,
+  type OrderableInfo,
+  type OrderableRequest,
   describeError,
   readJson,
 } from './types';
@@ -61,7 +65,7 @@ export interface AlpacaClock {
   timestamp: string;
 }
 
-export class AlpacaByoAdapter implements BrokerAdapter {
+export class AlpacaByoAdapter implements BrokerAdapter, BrokerRiskCapabilities {
   readonly broker: BrokerId;
   private readonly baseUrl: string;
   private readonly dataUrl = 'https://data.alpaca.markets';
@@ -222,6 +226,52 @@ export class AlpacaByoAdapter implements BrokerAdapter {
       };
     } catch (e) {
       return { ok: false, error: describeError(e) };
+    }
+  }
+
+  /**
+   * 주문가능수량 — Alpaca 는 종목별 '주문가능수량' API 가 없어 매수여력(buying_power)으로 계산한다.
+   * 소수점 매매가 가능한 종목은 정수로 내리지 않는다(주문은 notional 로 나간다).
+   */
+  async getOrderableQty(req: OrderableRequest): Promise<{ ok: boolean; info?: OrderableInfo; error?: string }> {
+    if (!this.hasKeys) return { ok: false, error: 'Missing API keys' };
+    if (!(req.price > 0)) return { ok: false, error: 'Price is required for orderable check.' };
+    const account = await this.getAccount();
+    if (!account.ok || !account.account) return { ok: false, error: account.error ?? 'account unavailable' };
+    const power = Math.max(0, account.account.buyingPower || account.account.cash);
+    return {
+      ok: true,
+      info: {
+        qty: Math.floor(power / req.price),
+        notional: power,
+        source: 'alpaca:buying_power',
+      },
+    };
+  }
+
+  /** 미체결 주문 — GET /v2/orders?status=open. 중복 주문 방지용. */
+  async getOpenOrders(ticker?: string): Promise<{ ok: boolean; orders: OpenOrderInfo[]; error?: string }> {
+    if (!this.hasKeys) return { ok: false, orders: [], error: 'Missing API keys' };
+    const qs = new URLSearchParams({ status: 'open', limit: '100', direction: 'desc' });
+    if (ticker) qs.set('symbols', ticker.trim().toUpperCase());
+    try {
+      const { res, list, body } = await this.request(`/v2/orders?${qs.toString()}`);
+      if (!res.ok) return { ok: false, orders: [], error: messageOf(body) ?? describeError(null, res.status) };
+      const orders = (list ?? [])
+        .map((raw) => {
+          const o = raw as Record<string, unknown>;
+          return {
+            ticker: String(o.symbol ?? ''),
+            side: String(o.side ?? '').toLowerCase() === 'buy' ? ('BUY' as const) : ('SELL' as const),
+            qty: Number(o.qty ?? o.notional ?? 0),
+            price: Number(o.limit_price ?? 0) || undefined,
+            orderId: o.id ? String(o.id) : undefined,
+          };
+        })
+        .filter((o) => o.ticker && o.qty > 0);
+      return { ok: true, orders };
+    } catch (e) {
+      return { ok: false, orders: [], error: describeError(e) };
     }
   }
 

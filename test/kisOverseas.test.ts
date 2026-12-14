@@ -29,7 +29,7 @@ const US_POSITIONS: Record<string, unknown[]> = {
   AMEX: [],
 };
 
-function fakeKis(opts: { orderReject?: boolean } = {}) {
+function fakeKis(opts: { orderReject?: boolean; psamountQty?: number; psblQty?: number } = {}) {
   const calls: Call[] = [];
   const fetchImpl = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const u = new URL(url);
@@ -70,6 +70,24 @@ function fakeKis(opts: { orderReject?: boolean } = {}) {
       if (excd === 'NAS' && symb === 'AAPL') return json({ rt_cd: '0', output: { last: '200', base: '198' } });
       if (excd === 'AMS' && symb === 'GLD') return json({ rt_cd: '0', output: { last: '390', base: '388' } });
       return json({ rt_cd: '1', msg_cd: 'M0416000', msg1: 'no data' }, 200);
+    }
+
+    // 주문 전 주문가능수량(psamount) — KIS 해외주식 매수가능금액조회(TTTS3007R/VTTS3007R)
+    if (u.pathname === '/uapi/overseas-stock/v1/trading/inquire-psamount') {
+      const qty = String(opts.psamountQty ?? 10);
+      return json({
+        rt_cd: '0',
+        output: { ord_psbl_qty: qty, echm_af_ord_psbl_qty: qty, max_ord_psbl_qty: qty, ovrs_ord_psbl_amt: '10000', exrt: '1400' },
+      });
+    }
+    // 국내 매수가능조회(TTTC8908R/VTTC8908R)
+    if (u.pathname === '/uapi/domestic-stock/v1/trading/inquire-psbl-order') {
+      const qty = String(opts.psblQty ?? 5);
+      return json({ rt_cd: '0', output: { nrcvb_buy_qty: qty, max_buy_qty: qty, nrcvb_buy_amt: '350000' } });
+    }
+    // 해외 미체결내역(TTTS3018R/VTTS3018R)
+    if (u.pathname === '/uapi/overseas-stock/v1/trading/inquire-nccs') {
+      return json({ rt_cd: '0', output: [], ctx_area_fk200: '', ctx_area_nk200: '' });
     }
 
     if (u.pathname === '/uapi/hashkey') return json({ HASH: 'hash-abc' });

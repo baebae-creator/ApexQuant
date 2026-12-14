@@ -2,7 +2,9 @@
 
 미국장이 열리는 평일에 GitHub Actions 가 자동으로 TripleEngine 을 돌리고,
 Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
-**처음 상태는 `DRY_RUN`** 이고, Secret 하나(`TRADE_MODE=LIVE`)를 바꿔야 실제 주문이 나갑니다.
+**처음 상태는 `DRY_RUN`** 이고, 실제 주문은 **두 개의 잠금장치**를 모두 열어야 나갑니다 —
+`TRADE_MODE=LIVE` **그리고** `LIVE_CONFIRM=1`(2026-12-14 리스크 계층). 실계좌(`*_live`)에만 적용되고,
+모의계좌(`*_paper`)는 `LIVE` 여도 확인 없이 돕니다.
 
 ---
 
@@ -61,6 +63,16 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
 |---|---|---|---|
 | `BROKER_PROVIDER` | ✅ | `alpaca_paper` / `alpaca_live` / `kis_paper` / `kis_live` | 어느 계좌로 보낼지 |
 | `TRADE_MODE` | ✅ | `DRY_RUN` / `LIVE` | **기본 DRY_RUN.** LIVE 로 바꿔야 실제 주문 |
+| `LIVE_CONFIRM` | 실계좌 | `1` | **실계좌(`kis_live`/`alpaca_live`)는 TRADE_MODE=LIVE 와 이 값이 모두 있어야 주문이 나갑니다.** 없으면 실행이 실패합니다 |
+| `RISK_KILL_SWITCH` | — | `1` | 긴급 정지 — 모든 주문을 만들지 않음 |
+| `MAX_DAILY_ORDERS` | — | `20` | 하루 최대 주문 건수(기본 20). 넘으면 `DAILY_ORDER_LIMIT` |
+| `MAX_DAILY_NOTIONAL_USD` | — | 없음 | 하루 최대 주문 금액. 0/없음이면 상한 없음 |
+| `MAX_ORDER_QTY` | — | 없음 | 1회 최대 수량(주). 0/없음이면 상한 없음 |
+| `MAX_SYMBOL_WEIGHT` | — | `0` | 종목 비중 상한(0.25 = 25%). 기본 0 = 검사 안 함 |
+| `MAX_PRICE_BAND_PCT` | — | `0.05` | 기준가 대비 지정가 허용 폭(±5%). 오타·급등락 방어 |
+| `REQUIRE_ORDERABLE` | — | `1` | 실계좌에서 주문가능수량(psamount) 확인 실패 시 주문 차단 |
+| `TICK_ROUNDING` | — | `snap` / `reject` | 호가단위 반올림(`snap`, 기본) 또는 거부(`reject`) |
+| `KIS_PAPER_SELL_TR` | — | `VTTT1001U` | KIS 모의계좌 미국 매도 TR 덮어쓰기(공식 샘플 표기가 엇갈리는 지점 대비) |
 | `ALPACA_KEY_ID` | Alpaca | — | Paper/Live 키 |
 | `ALPACA_SECRET_KEY` | Alpaca | — | |
 | `KIS_APP_KEY` | KIS | — | |

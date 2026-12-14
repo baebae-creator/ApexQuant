@@ -13,11 +13,9 @@
  * · 파일·네트워크·비밀값은 이 모듈에 없다(CLI 가 주입한다) — 단위 테스트가 쉽도록.
  */
 import {
-  GuruPickTripleEngine,
-  defaultStrategyConfig,
   DRIFT_THRESHOLD,
-  isDriftOrder,
   MIN_ORDER_USD,
+  defaultStrategyConfig,
   type AssetClass,
   type BtcCycleAction,
   type EngineEvent,
@@ -27,8 +25,28 @@ import {
 } from '../../engine/tripleEngine';
 import { BY_TICKER } from '../../data/universe';
 import type { MarketData } from '../quotes';
-import { buildRecords, buildSnapshots, isActionable, isBuyEvent, quarterLabelOf, regimeOf, type RegimeInfo } from '../strategy';
+import { isActionable, isBuyEvent, quarterLabelOf, type RegimeInfo } from '../strategy';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
+import { hasRiskCapabilities } from '../broker';
+import { DEFAULT_RISK_LIMITS, RiskGate, type RiskLedger, type RiskLimits, type RiskRejectCode } from '../risk';
+import {
+  BrokerVenue,
+  DryRunVenue,
+  resolveVenue,
+  venueFromSubmit,
+  type ExecutionVenue,
+  type VenueOrder,
+} from '../../execution';
+import {
+  TripleStrategy,
+  planFromSignals,
+  signalsFromEvents,
+  type PlanOptions,
+  type PlannedOrder,
+  type SkippedOrder,
+} from '../../strategy';
+
+export type { PlanOptions, PlannedOrder, SkippedOrder };
 
 export type BrokerProvider = 'alpaca_paper' | 'alpaca_live' | 'kis_paper' | 'kis_live';
 export type TradeMode = 'DRY_RUN' | 'LIVE';
@@ -77,6 +95,8 @@ export interface AutoTradeState {
   yearStartYear?: number;
   /** 폐지된 영구 보유(25%) 트랙을 심은 해 — 옛 상태 호환용. */
   foreverTechYear?: number;
+  /** 일일 주문 카운터(리스크 게이트) — 다음 실행으로 이어진다. */
+  risk?: RiskLedger;
 }
 
 export function emptyState(cashUsd: number, now = new Date()): AutoTradeState {
@@ -179,26 +199,8 @@ export function marketSession(now: Date): SessionInfo {
 // ---------------------------------------------------------------------------
 // 주문 계획
 // ---------------------------------------------------------------------------
-export interface PlannedOrder {
-  ticker: string;
-  side: 'BUY' | 'SELL';
-  action: string;
-  track: string;
-  notional: number;
-  price: number;
-  qty?: number;
-}
-
-export interface PlanOptions {
-  cashUsd: number;
-  minOrderNotional: number;
-  /** 0 이면 상한 없음. */
-  maxOrderUsd: number;
-  /** 포트폴리오 평가액(USD). 0·미지정이면 비중(drift) 검사를 건너뛴다. */
-  navUsd?: number;
-}
-
-/** 주문 계획(기존 호출부용) — 배열만 돌려준다. 가드는 planOrdersDetailed 참고. */
+// 계획 계산은 전략 모듈(src/strategy/triple.ts `planFromSignals`) 하나에 있다.
+// 여기 남은 두 함수는 예전 호출부(테스트·스크립트) 호환용 얇은 껍데기다.
 export function planOrders(
   events: EngineEvent[],
   prices: Record<string, number>,
@@ -207,67 +209,12 @@ export function planOrders(
   return planOrdersDetailed(events, prices, opts).orders;
 }
 
-export interface SkippedOrder {
-  ticker: string;
-  side: 'BUY' | 'SELL';
-  action: string;
-  notional: number;
-  reason: 'MIN_ORDER_USD' | 'DRIFT' | 'NO_PRICE';
-}
-
-/** 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적).
- *
- * 미세 변동 가드(2026-12-13) — `MIN_ORDER_USD`($50) 미만은 양쪽 모두 건너뛰고,
- * 매수는 `DRIFT_THRESHOLD`(2%) 미만이면 건너뛴다(수수료 누수 방지). 청산은 금액 하한만 본다.
- * 왜 빠졌는지 로그·Actions 요약에 남길 수 있도록 건너뛴 주문을 함께 돌려준다.
- */
-
 export function planOrdersDetailed(
   events: EngineEvent[],
   prices: Record<string, number>,
   opts: PlanOptions,
 ): { orders: PlannedOrder[]; skipped: SkippedOrder[] } {
-  const actionable = events.filter(isActionable);
-  const ranked = [...actionable].sort((a, b) => {
-    const rank = (e: EngineEvent) => (isBuyEvent(e) ? 1 : 0);
-    return rank(a) - rank(b);
-  });
-  const planned: PlannedOrder[] = [];
-  const skipped: SkippedOrder[] = [];
-  let cashLeft = Math.max(0, opts.cashUsd);
-  const floor = Math.max(opts.minOrderNotional, MIN_ORDER_USD);
-
-  for (const e of ranked) {
-    const price = Number(e.price ?? prices[e.ticker] ?? 0);
-    const side: 'BUY' | 'SELL' = isBuyEvent(e) ? 'BUY' : 'SELL';
-    if (!(price > 0)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: 0, reason: 'NO_PRICE' });
-      continue;
-    }
-    const buying = side === 'BUY';
-    let notional = buying ? Number(e.amount ?? 0) : Number(e.shares ?? 0) * price;
-    if (buying && opts.maxOrderUsd > 0) notional = Math.min(notional, opts.maxOrderUsd);
-    if (buying) notional = Math.min(notional, cashLeft);
-    if (!(notional >= floor)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'MIN_ORDER_USD' });
-      continue;
-    }
-    if (buying && isDriftOrder(notional, opts.navUsd ?? 0)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'DRIFT' });
-      continue;
-    }
-    if (buying) cashLeft -= notional;
-    planned.push({
-      ticker: e.ticker,
-      side,
-      action: e.action,
-      track: String(e.track),
-      notional: Math.round(notional * 100) / 100,
-      price,
-      qty: e.shares ? Number(e.shares) : undefined,
-    });
-  }
-  return { orders: planned, skipped };
+  return planFromSignals(signalsFromEvents(events, prices), prices, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -346,9 +293,18 @@ export interface RunInput {
   /** LIVE 에서는 필수 — 시작 시 화해용. */
   broker?: BrokerSnapshot | null;
   adapter?: BrokerAdapter | null;
-  /** 주문 전송 함수(테스트 주입). 없으면 adapter.submitOrder. */
+  /** 주문 집행 창구(테스트 주입·LEAN 교체 지점). 없으면 adapter 로 만든다. */
+  venue?: ExecutionVenue;
+  /** 예전 호출부 호환 — submit 만 주면 venue 로 감싼다. */
   submit?: (intent: OrderIntent) => Promise<OrderResult>;
   caps: { minOrderNotional: number; maxOrderUsd: number };
+  /** 주문 전 리스크 한도·확인 상태. 없으면 기본 한도(드라이런 안전값). */
+  risk?: {
+    limits?: RiskLimits;
+    liveConfirmed?: boolean;
+    /** 실계좌(진짜 돈)인가. 기본: provider 가 *_live 이고 mode=LIVE. */
+    realMoney?: boolean;
+  };
   config?: StrategyConfig;
   log?: (line: string) => void;
 }
@@ -360,6 +316,17 @@ export interface OrderOutcome extends PlannedOrder {
   message: string;
   filledQty?: number;
   filledPrice?: number;
+}
+
+/** 리스크 게이트가 막은 주문 — 사유 코드까지 남겨 테스트·로그로 검증한다. */
+export interface RejectedOrder {
+  ticker: string;
+  side: 'BUY' | 'SELL';
+  action: string;
+  notional: number;
+  price: number;
+  code: RiskRejectCode;
+  detail: string;
 }
 
 export interface PositionRow {
@@ -393,6 +360,8 @@ export interface RunReport {
   intents: OrderOutcome[];
   /** 미세 변동·최소 금액 때문에 내보내지 않은 주문(2026-12-13 가드). */
   skippedOrders: SkippedOrder[];
+  /** 리스크 게이트가 막은 주문(사유 코드 포함, 2026-12-14). */
+  rejectedOrders: RejectedOrder[];
   warnings: string[];
 }
 
@@ -428,6 +397,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     events: 0,
     intents: [],
     skippedOrders: [],
+    rejectedOrders: [],
     warnings: [],
   };
 
@@ -458,37 +428,34 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   }
 
   const market = input.market;
-  const records = buildRecords(market);
-  const regime = regimeOf(market);
   const cfg = input.config ?? defaultStrategyConfig(Math.max(1000, state.cashUsd + state.positions.reduce((s, p) => s + p.shares * p.entryPrice, 0)));
-  const engine = GuruPickTripleEngine.fromState(cfg, state.cashUsd, state.positions);
-  engine.hwmEngine.highWaterMark = Math.max(state.hwm, cfg.totalCapital);
-  engine.refreshFromRawRecords(records);
-  const candidates = engine.scorer.selectTopCandidates(records);
-  const snapshots = buildSnapshots(market, candidates, regime, input.now);
   const etDate = session.etDate;
   const year = Number(etDate.slice(0, 4));
+  const accrued = state.lastAccrualDay !== etDate;
 
-  const prices: Record<string, number> = {};
-  for (const s of snapshots) prices[s.ticker] = s.price;
+  // 판단은 전략 모듈 하나 — 백테스트(scripts/backtest/sim.ts)와 같은 evaluate 경로를 탄다.
+  // 버핏식 매도(5배 익절 · 고평가 절반 · 해자 붕괴)도 이 step 안에서 판정된다.
+  const strategy = TripleStrategy.fromState(cfg, state.cashUsd, state.positions, { hwmFloor: state.hwm });
+  const evaluation = strategy.evaluate({
+    market,
+    now: input.now,
+    year,
+    quarterLabel: quarterLabelOf(input.now),
+    isQuarterEnd: false,
+    accrueInterest: accrued,
+  });
+  const engine = strategy.engine;
+  const prices = evaluation.prices;
+  const regime = evaluation.regime;
+  const navForPlan = engine.portfolioValue(prices);
 
-  // 버핏식 매도(5배 익절 · 고평가 절반 · 해자 붕괴)는 엔진이 끝마다 판정한다.
-  // 2026-12-13 영구 보유 씨앗은 폐지 — cfg.foreverTechSeedRatio = 0 이라 사지 않는다.
   const yearStartNav =
     state.yearStartYear === year && typeof state.yearStartNav === 'number'
       ? state.yearStartNav
-      : engine.portfolioValue(prices);
-
-  // TripleEngine step — 분기 말 성과보수(HWM)는 개인 계좌에서 의미가 없어 정산하지 않는다.
-  const accrued = state.lastAccrualDay !== etDate;
-  const step = engine.step(snapshots, year, quarterLabelOf(input.now), false, undefined, {
-    accrueInterest: accrued,
-    now: input.now,
-  });
+      : navForPlan;
 
   const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
-  const navForPlan = engine.portfolioValue(prices);
-  const plan = planOrdersDetailed(step.events, prices, {
+  const plan = planFromSignals(evaluation.signals, prices, {
     // DRY_RUN 은 엔진이 이미 현금·트랙 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
     cashUsd: input.tradeMode === 'LIVE' ? liveCash : Number.MAX_SAFE_INTEGER,
     minOrderNotional: input.caps.minOrderNotional,
@@ -507,32 +474,103 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     );
   }
 
-  const submit = input.submit ?? (input.adapter ? (i: OrderIntent) => input.adapter!.submitOrder(i) : null);
-  const outcomes: OrderOutcome[] = [];
+  // 집행 창구 — 테스트는 submit 주입, 실거래는 브로커 어댑터를 감싼 venue, LEAN 은 나중에 교체.
+  const venue: ExecutionVenue =
+    input.venue ??
+    (input.submit
+      ? venueFromSubmit(
+          async (o: VenueOrder) => {
+            const r = await input.submit!({
+              broker: input.adapter?.broker ?? providerBrokerId(input.provider),
+              ticker: o.ticker,
+              side: o.side,
+              notionalAmount: o.notional,
+              qty: o.qty,
+              track: o.track,
+              reason: o.reason,
+            });
+            return { ok: r.ok, status: r.status, message: r.message, orderId: r.orderId, qty: r.qty, price: r.price, notional: r.notional };
+          },
+          // KIS 는 정수 주만 받는다 — 게이트가 실제 나갈 수량으로 검사하도록 알려 준다.
+          { name: input.provider, live: input.tradeMode === 'LIVE', integerShares: input.provider.startsWith('kis') },
+        )
+      : input.adapter
+        ? new BrokerVenue(input.adapter)
+        : new DryRunVenue());
 
+  // 리스크 게이트 — 주문 직전에 잔고·최소주문·호가단위·수량·일일 한도·중복을 본다.
+  const limits = input.risk?.limits ?? DEFAULT_RISK_LIMITS;
+  const gate = new RiskGate(limits, etDate, state.risk);
+  const realMoney = input.risk?.realMoney ?? (input.provider === 'kis_live' || input.provider === 'alpaca_live');
+  const liveConfirmed = input.risk?.liveConfirmed ?? false;
+  const caps = input.adapter && hasRiskCapabilities(input.adapter) ? input.adapter : null;
+  let openOrders: Awaited<ReturnType<NonNullable<typeof caps>['getOpenOrders']>>['orders'] = [];
+  if (input.tradeMode === 'LIVE' && caps) {
+    const open = await caps.getOpenOrders();
+    if (open.ok) openOrders = open.orders;
+    else warnings.push(`미체결 조회 실패로 중복 주문 검사를 건너뜁니다: ${open.error ?? 'unknown'}`);
+  }
+
+  const outcomes: OrderOutcome[] = [];
   for (const order of planned) {
-    if (input.tradeMode === 'DRY_RUN') {
-      outcomes.push({
-        ...order,
-        ok: true,
-        status: 'SIMULATED',
-        message: 'DRY_RUN — 주문을 보내지 않았습니다.',
+    // 브로커가 정수 주만 받으면 실제 나갈 수량으로 검사한다.
+    const qty = venue.integerShares ? Math.floor(order.notional / order.price) : order.qty;
+    const held = state.positions.find((p) => p.ticker === order.ticker);
+    let orderableQty: number | null | undefined;
+    if (order.side === 'BUY' && input.tradeMode === 'LIVE' && caps) {
+      const o = await caps.getOrderableQty({ ticker: order.ticker, side: 'BUY', price: order.price });
+      orderableQty = o.ok && o.info ? o.info.qty : null;
+    }
+    const decision = gate.check(
+      {
+        ticker: order.ticker,
+        side: order.side,
+        price: order.price,
+        referencePrice: order.price,
+        notional: order.notional,
+        qty,
+        integerQty: venue.integerShares,
+        market: /^\d{6}$/.test(order.ticker) ? 'KR' : 'US',
+      },
+      {
+        mode: input.tradeMode,
+        liveConfirmed,
+        realMoney,
+        navUsd: navForPlan,
+        cashUsd: liveCash,
+        heldQty: held?.shares,
+        heldValueUsd: held ? held.shares * (prices[order.ticker] ?? order.price) : 0,
+        orderableQty,
+        openOrders,
+      },
+    );
+    if (!decision.allowed) {
+      base.rejectedOrders.push({
+        ticker: order.ticker,
+        side: order.side,
+        action: order.action,
+        notional: order.notional,
+        price: order.price,
+        code: decision.code ?? 'INVALID_ORDER',
+        detail: decision.detail,
       });
-      log(`[dry-run] ${order.side} ${order.ticker} $${order.notional}`);
+      log(`[rejected:${decision.code}] ${order.side} ${order.ticker} $${order.notional} — ${decision.detail}`);
       continue;
     }
-    if (!submit) throw new Error('LIVE 실행에는 브로커 어댑터가 필요합니다.');
-    const intent: OrderIntent = {
-      broker: input.adapter?.broker ?? providerBrokerId(input.provider),
+
+    const result = await venue.submit({
       ticker: order.ticker,
       side: order.side,
-      notionalAmount: order.notional,
+      qty: decision.qty,
+      notional: decision.notional ?? order.notional,
+      price: decision.price ?? order.price,
       track: order.track,
       reason: order.action,
-    };
-    const result = await submit(intent);
+    });
     outcomes.push({
       ...order,
+      notional: decision.notional ?? order.notional,
+      qty: decision.qty ?? order.qty,
       ok: result.ok,
       status: result.status,
       orderId: result.orderId,
@@ -541,8 +579,8 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
       filledPrice: result.price,
     });
     log(`[${result.status}] ${order.side} ${order.ticker} $${order.notional} — ${result.message}`);
-    // KIS 레이트리밋(초당 20건) 여유.
-    await new Promise((r) => setTimeout(r, 180));
+    // KIS 레이트리밋(초당 20건) 여유 — 주입 venue(테스트)는 기다리지 않는다.
+    if (!input.submit) await new Promise((r) => setTimeout(r, 180));
   }
 
   const nowIso = new Date().toISOString();
@@ -577,6 +615,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     yearStartNav,
     yearStartYear: year,
     foreverTechYear: state.foreverTechYear,
+    risk: gate.state,
   };
 
   const report: RunReport = {
@@ -586,10 +625,10 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     hwm: round2(nextState.hwm),
     regime,
     vix: round2(market.vix.price),
-    btcRule: step.btcCycleRule,
-    leader: step.sectorLeadership.currentLeader,
-    runnerUp: step.sectorLeadership.runnerUp,
-    candidates: candidates.length,
+    btcRule: evaluation.btcRule,
+    leader: evaluation.leader,
+    runnerUp: evaluation.runnerUp,
+    candidates: evaluation.candidates,
     positions: engine.positions.map((p) => {
       const price = prices[p.ticker] ?? p.entryPrice;
       return {
@@ -601,7 +640,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
         pnlPct: p.entryPrice > 0 ? round2(((price - p.entryPrice) / p.entryPrice) * 100) : 0,
       };
     }),
-    events: step.events.length,
+    events: evaluation.signals.length,
     intents: outcomes,
     warnings,
   };
@@ -651,10 +690,12 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
     lines.push(`| Positions | ${report.positions.length} |`);
     lines.push(`| Engine events | ${report.events} |`);
     lines.push(`| Orders | ${report.intents.length} |`);
+    if (report.rejectedOrders.length) lines.push(`| Rejected (risk) | ${report.rejectedOrders.length} |`);
     lines.push('');
     lines.push('## 주문 상태');
     if (!report.intents.length) lines.push('_시그널 없음_');
     else for (const o of report.intents) lines.push(`- ${o.side} \`${o.ticker}\` — ${o.status}`);
+    for (const r of report.rejectedOrders) lines.push(`- ${r.side} \`${r.ticker}\` — 위험 거부 ${r.code}`);
     if (report.warnings.length) {
       lines.push('');
       lines.push(`> ⚠️ 경고 ${report.warnings.length}건 — 상세는 상태 파일과 앱 로그에서 확인하세요.`);
@@ -700,6 +741,13 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
     lines.push('## 건너뛴 주문 (미세 변동 · 최소 금액)');
     for (const s of report.skippedOrders) {
       lines.push(`- ${s.side} \`${s.ticker}\` $${s.notional.toLocaleString('en-US')} — ${s.reason}`);
+    }
+  }
+  if (report.rejectedOrders.length) {
+    lines.push('');
+    lines.push('## 위험 거부 (주문 안 나감)');
+    for (const r of report.rejectedOrders) {
+      lines.push(`- ${r.side} \`${r.ticker}\` $${r.notional.toLocaleString('en-US')} — **${r.code}** ${r.detail}`);
     }
   }
   if (report.warnings.length) {

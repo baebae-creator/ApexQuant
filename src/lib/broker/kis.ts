@@ -24,6 +24,8 @@ import {
   readJson,
 } from './types';
 import { DEFAULT_USD_KRW } from '../fx';
+import { snapToTick, usTickSize } from '../risk/gate';
+import type { BrokerRiskCapabilities, OpenOrderInfo, OrderableInfo, OrderableRequest } from './types';
 
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -40,6 +42,32 @@ async function timedFetch(f: FetchFn, url: string, init: RequestInit = {}, ms = 
 export type KisMarket = 'KR' | 'US';
 export const KIS_US_EXCHANGES = ['NASD', 'NYSE', 'AMEX'] as const;
 export type KisUsExchange = (typeof KIS_US_EXCHANGES)[number];
+
+/**
+ * 해외주식 주문 TR — 실전 TTTT1002U(매수)·TTTT1006U(매도), 모의 VTTT1002U·VTTT1001U.
+ *
+ * 주의: KIS 공식 샘플은 "tr_id 앞 V 치환"으로 모의 매도를 VTTT1006U 로 계산하는데,
+ * 같은 파일의 주문구분 설명은 "모의투자 VTTT1001U(미국 매도)"라고 적고 있어 문구가 엇갈린다
+ * (2026-12-14 확인, koreainvestment/open-trading-api examples_llm/overseas_stock/order).
+ * 그래서 여기서는 문서 본문(VTTT1001U)을 기본값으로 두고, `KIS_PAPER_SELL_TR` 환경변수로
+ * 모의계좌에서 실패할 때 바로 바꿀 수 있게 했다(자동 재시도는 이중 주문 위험이 있어 하지 않는다).
+ */
+export const KIS_US_ORDER_TR: Record<'real' | 'virtual', Record<'BUY' | 'SELL', string>> = {
+  real: { BUY: 'TTTT1002U', SELL: 'TTTT1006U' },
+  virtual: { BUY: 'VTTT1002U', SELL: 'VTTT1001U' },
+};
+
+/** 주문 TR 선택 — 모의 매도만 환경변수로 덮어쓸 수 있다. */
+export function usOrderTrId(
+  mode: 'real' | 'virtual',
+  side: 'BUY' | 'SELL',
+  override?: string,
+): string {
+  if (mode === 'virtual' && side === 'SELL' && override && /^V[A-Z]{3}\d{4}U$/.test(override.trim())) {
+    return override.trim();
+  }
+  return KIS_US_ORDER_TR[mode][side];
+}
 
 /** 시세 API 는 3자리, 잔고/주문 API 는 4자리 거래소 코드를 쓴다. */
 const PRICE_CODE: Record<KisUsExchange, string> = { NASD: 'NAS', NYSE: 'NYS', AMEX: 'AMS' };
@@ -135,21 +163,22 @@ export function toYahooUsSymbol(ticker: string): string {
 
 function roundLimit(price: number, side: 'BUY' | 'SELL'): number {
   const buffered = side === 'BUY' ? price * 1.004 : price * 0.996;
-  const decimals = buffered < 1 ? 4 : 2;
-  const scale = 10 ** decimals;
-  const rounded = side === 'BUY' ? Math.ceil(buffered * scale) / scale : Math.floor(buffered * scale) / scale;
-  return Math.max(decimals === 4 ? 0.0001 : 0.01, rounded);
+  const tick = usTickSize(buffered);
+  return snapToTick(buffered, tick, side);
 }
 
 function limitString(price: number): string {
   return price < 1 ? price.toFixed(4) : price.toFixed(2);
 }
 
-export class KisByoAdapter implements BrokerAdapter {
+export class KisByoAdapter implements BrokerAdapter, BrokerRiskCapabilities {
   readonly broker: BrokerId;
   private readonly baseUrl: string;
   private token: TokenCache | null = null;
   private usHoldingsCache: { at: number; positions: KisPosition[] } | null = null;
+  /** 시세·주문가능 캐시 — 같은 실행에서 주문 1건에 3번 조회하지 않게 한다. */
+  private readonly usQuoteCache = new Map<string, { at: number; quote: KisUsQuote }>();
+  private readonly orderableCache = new Map<string, { at: number; info: OrderableInfo }>();
 
   constructor(
     private readonly mode: 'virtual' | 'real',
@@ -158,6 +187,8 @@ export class KisByoAdapter implements BrokerAdapter {
     private readonly accountNo: string,
     private readonly productCode: string,
     private readonly fetchImpl: FetchFn = (url, init) => fetch(url, init),
+    /** 모의계좌 매도 TR 덮어쓰기(기본 VTTT1001U). 다르면 KIS_PAPER_SELL_TR 로 넣는다. */
+    private readonly paperSellTr: string = '',
   ) {
     this.broker = mode === 'real' ? 'KIS_LIVE' : 'KIS_PAPER';
     this.baseUrl =
@@ -506,13 +537,203 @@ export class KisByoAdapter implements BrokerAdapter {
   }
 
   // ---------------------------------------------------------------------------
-  // 시세
+  // 리스크 조회 — 주문가능수량 · 미체결
   // ---------------------------------------------------------------------------
-  /** 미국 현재가 — 거래소를 찾아 함께 돌려준다(주문의 OVRS_EXCG_CD). */
-  async getUsQuote(ticker: string, hint?: string): Promise<{ ok: boolean; quote?: KisUsQuote; error?: string }> {
+  /**
+   * 해외주식 매수가능금액조회(psamount) — 실전 TTTS3007R / 모의 VTTS3007R.
+   * 응답에서 주문가능수량을 읽는 순서: ord_psbl_qty → echm_af_ord_psbl_qty → max_ord_psbl_qty.
+   * (echm_af_ 는 '환전 이후' — 통합증거금 계좌에서 원화를 끌어 쓸 때의 수량이라 뒤에 둔다.)
+   */
+  async getUsOrderableQty(
+    ticker: string,
+    price: number,
+    exchangeHint?: string,
+  ): Promise<{ ok: boolean; info?: OrderableInfo; error?: string }> {
     const token = await this.ensureToken();
     if (!token.ok) return { ok: false, error: token.error };
+
+    const quote = await this.getUsQuote(ticker, exchangeHint);
+    if (!quote.ok || !quote.quote) return { ok: false, error: quote.error ?? 'quote unavailable' };
+    const exchange = quote.quote.exchange;
+    const unit = price > 0 ? price : quote.quote.price;
+    const key = `${toKisUsSymbol(ticker)}|${exchange}|${unit}`;
+    const cached = this.orderableCache.get(key);
+    if (cached && Date.now() - cached.at < 10_000) return { ok: true, info: cached.info };
+
+    const { cano, product } = this.splitAccount();
+    const trId = this.mode === 'real' ? 'TTTS3007R' : 'VTTS3007R';
+    const qs = new URLSearchParams({
+      CANO: cano,
+      ACNT_PRDT_CD: product,
+      OVRS_EXCG_CD: exchange,
+      OVRS_ORD_UNPR: limitString(unit),
+      ITEM_CD: toKisUsSymbol(ticker),
+    });
+    try {
+      const { res, body } = await this.call(`/uapi/overseas-stock/v1/trading/inquire-psamount?${qs.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(trId),
+      });
+      if (!res.ok || !this.ok(body)) {
+        return { ok: false, error: errorOf(body) ?? describeError(null, res.status) };
+      }
+      const row = rowsOf(body?.output)[0] ?? {};
+      const fields: [string, string][] = [
+        ['ord_psbl_qty', '주문가능수량'],
+        ['echm_af_ord_psbl_qty', '환전이후주문가능수량'],
+        ['max_ord_psbl_qty', '최대주문가능수량'],
+      ];
+      for (const [field, label] of fields) {
+        const qty = num(row[field]);
+        if (row[field] !== undefined && row[field] !== null && row[field] !== '') {
+          const info: OrderableInfo = {
+            qty: Math.max(0, Math.floor(qty)),
+            notional: pickNum([row], ['ovrs_ord_psbl_amt', 'frcr_ord_psbl_amt1', 'ord_psbl_frcr_amt']),
+            exchange,
+            source: `psamount:${field}(${label})`,
+          };
+          this.orderableCache.set(key, { at: Date.now(), info });
+          return { ok: true, info };
+        }
+      }
+      return { ok: false, error: 'psamount 응답에 주문가능수량 필드가 없습니다.' };
+    } catch (e) {
+      return { ok: false, error: describeError(e) };
+    }
+  }
+
+  /** 국내 매수가능조회(psbl-order) — 실전 TTTC8908R / 모의 VTTC8908R. */
+  async getDomesticOrderableQty(
+    ticker: string,
+    price: number,
+  ): Promise<{ ok: boolean; info?: OrderableInfo; error?: string }> {
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, error: token.error };
+    const unit = price > 0 ? price : 0;
+    const key = `${ticker}|${unit}`;
+    const cached = this.orderableCache.get(key);
+    if (cached && Date.now() - cached.at < 10_000) return { ok: true, info: cached.info };
+
+    const { cano, product } = this.splitAccount();
+    const trId = this.mode === 'real' ? 'TTTC8908R' : 'VTTC8908R';
+    // 시장가(01)로 물어야 증거금률이 반영된 수량이 나온다(KIS 문서 명시).
+    const qs = new URLSearchParams({
+      CANO: cano,
+      ACNT_PRDT_CD: product,
+      PDNO: ticker,
+      ORD_UNPR: unit > 0 ? String(Math.round(unit)) : '0',
+      ORD_DVSN: '01',
+      CMA_EVLU_AMT_ICLD_YN: 'N',
+      OVRS_ICLD_YN: 'N',
+    });
+    try {
+      const { res, body } = await this.call(`/uapi/domestic-stock/v1/trading/inquire-psbl-order?${qs.toString()}`, {
+        method: 'GET',
+        headers: this.authHeaders(trId),
+      });
+      if (!res.ok || !this.ok(body)) {
+        return { ok: false, error: errorOf(body) ?? describeError(null, res.status) };
+      }
+      const row = rowsOf(body?.output)[0] ?? {};
+      const fields: [string, string][] = [
+        ['nrcvb_buy_qty', '미수없는매수수량'],
+        ['max_buy_qty', '최대매수수량'],
+        ['ord_psbl_qty', '주문가능수량'],
+      ];
+      for (const [field, label] of fields) {
+        if (row[field] === undefined || row[field] === null || row[field] === '') continue;
+        const info: OrderableInfo = {
+          qty: Math.max(0, Math.floor(num(row[field]))),
+          notional: pickNum([row], ['nrcvb_buy_amt', 'max_buy_amt', 'ord_psbl_cash']),
+          source: `psbl-order:${field}(${label})`,
+        };
+        this.orderableCache.set(key, { at: Date.now(), info });
+        return { ok: true, info };
+      }
+      return { ok: false, error: 'psbl-order 응답에 주문가능수량 필드가 없습니다.' };
+    } catch (e) {
+      return { ok: false, error: describeError(e) };
+    }
+  }
+
+  /** 시장('US'/'KR')에 맞는 주문가능수량 조회. */
+  async getOrderableQty(req: OrderableRequest): Promise<{ ok: boolean; info?: OrderableInfo; error?: string }> {
+    if (!this.hasKeys) return { ok: false, error: 'KIS keys are not set.' };
+    const ticker = req.ticker.trim();
+    if (!ticker) return { ok: false, error: 'Ticker is required.' };
+    if (isUsTicker(ticker)) return this.getUsOrderableQty(ticker, req.price, req.exchange);
+    if (!/^\d{6}$/.test(ticker)) return { ok: false, error: `주문가능수량 조회 대상이 아닙니다: ${ticker}` };
+    return this.getDomesticOrderableQty(ticker, req.price);
+  }
+
+  /**
+   * 해외 미체결내역(nccs) — 실전 TTTS3018R / 모의 VTTS3018R.
+   * OVRS_EXCG_CD 를 NASD 로 넣으면 미국 전체가 한 번에 조회된다(KIS 문서).
+   * 국내 미체결 조회는 아직 붙이지 않았다 — ok:false 로 돌려 중복 검사만 건너뛰게 한다.
+   */
+  async getOpenOrders(ticker?: string): Promise<{ ok: boolean; orders: OpenOrderInfo[]; error?: string }> {
+    if (!this.hasKeys) return { ok: false, orders: [], error: 'KIS keys are not set.' };
+    if (ticker && !isUsTicker(ticker)) {
+      return { ok: false, orders: [], error: '국내 미체결 조회는 아직 지원하지 않습니다.' };
+    }
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, orders: [], error: token.error };
+    const { cano, product } = this.splitAccount();
+    const trId = this.mode === 'real' ? 'TTTS3018R' : 'VTTS3018R';
+    const target = ticker ? toKisUsSymbol(ticker) : '';
+    const orders: OpenOrderInfo[] = [];
+    let fk = '';
+    let nk = '';
+    for (let page = 0; page < 4; page++) {
+      const qs = new URLSearchParams({
+        CANO: cano,
+        ACNT_PRDT_CD: product,
+        OVRS_EXCG_CD: 'NASD',
+        SORT_SQN: 'DS',
+        CTX_AREA_FK200: fk,
+        CTX_AREA_NK200: nk,
+      });
+      try {
+        const { res, body } = await this.call(`/uapi/overseas-stock/v1/trading/inquire-nccs?${qs.toString()}`, {
+          method: 'GET',
+          headers: this.authHeaders(trId),
+        });
+        if (!res.ok || !this.ok(body)) {
+          return { ok: false, orders, error: errorOf(body) ?? describeError(null, res.status) };
+        }
+        for (const row of rowsOf(body?.output)) {
+          const sym = String(row.pdno ?? row.ovrs_pdno ?? '');
+          const qty = num(row.nccs_qty ?? row.ord_qty);
+          if (!sym || qty <= 0) continue;
+          const side: 'BUY' | 'SELL' = String(row.sll_buy_dvsn_cd ?? '') === '02' ? 'BUY' : 'SELL';
+          orders.push({
+            ticker: toYahooUsSymbol(sym),
+            side,
+            qty,
+            price: num(row.ovrs_ord_unpr ?? row.ord_unpr) || undefined,
+            orderId: row.odno ? String(row.odno) : undefined,
+          });
+        }
+        fk = String(body?.ctx_area_fk200 ?? '');
+        nk = String(body?.ctx_area_nk200 ?? '');
+        if (!(nk || fk)) break;
+      } catch (e) {
+        return { ok: false, orders, error: describeError(e) };
+      }
+    }
+    return { ok: true, orders: target ? orders.filter((o) => o.ticker === toYahooUsSymbol(target)) : orders };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 시세
+  // ---------------------------------------------------------------------------
+  /** 미국 현재가 — 거래소를 찾아 함께 돌려준다(주문의 OVRS_EXCG_CD). 같은 실행에서는 10초 캐시. */
+  async getUsQuote(ticker: string, hint?: string): Promise<{ ok: boolean; quote?: KisUsQuote; error?: string }> {
     const yahoo = toYahooUsSymbol(ticker);
+    const hit = this.usQuoteCache.get(yahoo);
+    if (hit && Date.now() - hit.at < 10_000) return { ok: true, quote: hit.quote };
+    const token = await this.ensureToken();
+    if (!token.ok) return { ok: false, error: token.error };
     const symb = toKisUsSymbol(ticker);
     const preferred = US_EXCHANGE_HINT[yahoo.toUpperCase()];
     const order = [...KIS_US_EXCHANGES].sort((a, b) => {
@@ -534,16 +755,15 @@ export class KisByoAdapter implements BrokerAdapter {
         const output = rowsOf(body?.output)[0] ?? {};
         const price = num(output.last);
         if (price > 0) {
-          return {
-            ok: true,
-            quote: {
-              ticker: yahoo,
-              exchange,
-              price,
-              prevClose: num(output.base),
-              currency: 'USD',
-            },
+          const found: KisUsQuote = {
+            ticker: yahoo,
+            exchange,
+            price,
+            prevClose: num(output.base),
+            currency: 'USD',
           };
+          this.usQuoteCache.set(yahoo, { at: Date.now(), quote: found });
+          return { ok: true, quote: found };
         }
       } catch (e) {
         errors.push(`${exchange}: ${describeError(e)}`);
@@ -636,15 +856,43 @@ export class KisByoAdapter implements BrokerAdapter {
       };
     }
 
+    // 주문 직전 브로커 주문가능수량으로 검증 — 우리 계산과 브로커가 다르면 주문하지 않는다.
+    if (intent.side === 'BUY') {
+      const orderable = await this.getOrderableQty({ ticker, side: 'BUY', price, exchange: quote.quote.exchange });
+      if (orderable.ok && orderable.info) {
+        if (qty > orderable.info.qty) {
+          return {
+            ok: false,
+            status: 'REJECTED',
+            broker: this.broker,
+            message: `주문가능수량 초과 — ${ticker} ${qty}주 요청, 브로커 가능 ${orderable.info.qty}주 (${orderable.info.source}). 주문을 보내지 않았습니다.`,
+          };
+        }
+      } else if (this.mode === 'real') {
+        // 실계좌는 '확인 못 했으니 그냥 보낸다'를 하지 않는다.
+        return {
+          ok: false,
+          status: 'REJECTED',
+          broker: this.broker,
+          message: `주문가능수량을 확인하지 못해 주문을 막았습니다: ${orderable.error ?? 'unknown'} (REQUIRE_ORDERABLE=0 으로 풀 수 있습니다).`,
+        };
+      }
+    } else {
+      const holdings = await this.getUsPositions(true);
+      const held = holdings.positions.find((p) => p.ticker === ticker);
+      if (!held || held.qty < qty) {
+        return {
+          ok: false,
+          status: 'REJECTED',
+          broker: this.broker,
+          message: `보유수량 초과 — ${ticker} ${qty}주 매도 요청, 브로커 보유 ${held?.qty ?? 0}주. 주문을 보내지 않았습니다.`,
+        };
+      }
+    }
+
     const { cano, product } = this.splitAccount();
     const live = this.mode === 'real';
-    const trId = live
-      ? intent.side === 'BUY'
-        ? 'TTTT1002U'
-        : 'TTTT1006U'
-      : intent.side === 'BUY'
-        ? 'VTTT1002U'
-        : 'VTTT1001U';
+    const trId = usOrderTrId(this.mode, intent.side, this.paperSellTr);
 
     const body: Body = {
       CANO: cano,
@@ -710,6 +958,25 @@ export class KisByoAdapter implements BrokerAdapter {
       return { ok: false, status: 'INVALID', broker: this.broker, message: 'Notional is smaller than one share.' };
     }
 
+    // 국내도 주문 직전 주문가능수량을 확인한다(증거금을 반영한 값).
+    const orderable = await this.getOrderableQty({ ticker, side: intent.side, price });
+    if (orderable.ok && orderable.info && intent.side === 'BUY' && qty > orderable.info.qty) {
+      return {
+        ok: false,
+        status: 'REJECTED',
+        broker: this.broker,
+        message: `주문가능수량 초과 — ${ticker} ${qty}주 요청, 브로커 가능 ${orderable.info.qty}주 (${orderable.info.source}). 주문을 보내지 않았습니다.`,
+      };
+    }
+    if (!orderable.ok && this.mode === 'real' && intent.side === 'BUY') {
+      return {
+        ok: false,
+        status: 'REJECTED',
+        broker: this.broker,
+        message: `주문가능수량을 확인하지 못해 주문을 막았습니다: ${orderable.error ?? 'unknown'}.`,
+      };
+    }
+
     const { cano, product } = this.splitAccount();
     const live = this.mode === 'real';
     const trId = live
@@ -732,7 +999,8 @@ export class KisByoAdapter implements BrokerAdapter {
           ORD_QTY: String(qty),
           ORD_UNPR: '0',
           EXCG_ID_DVSN_CD: 'KRX',
-          SLL_TYPE: intent.side === 'SELL' ? '00' : '',
+          // 국내 매도유형은 01(일반매도) — 00 은 유효한 코드가 아니다(KIS 주식주문(현금) 스펙).
+          SLL_TYPE: intent.side === 'SELL' ? '01' : '',
           CNDT_PRIC: '',
         }),
       });

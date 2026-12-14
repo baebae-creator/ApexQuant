@@ -21,7 +21,7 @@ import {
   type RawMarketRecord,
 } from '../../src/engine/tripleEngine';
 import { computeIndicators } from '../../src/lib/quotes';
-import { isActionable } from '../../src/lib/strategy';
+import { TripleStrategy } from '../../src/strategy';
 
 import type { Bars } from '../../src/engine/bars';
 export type { Bars };
@@ -265,14 +265,33 @@ export function simulate(h: MarketHistory, seeds: Seed[], opt: SimOptions): SimR
       };
     });
 
-    // 4) 신호 계산
+    // 4) 신호 계산 — 실거래 러너와 같은 전략 모듈(TripleStrategy)을 통과한다.
+    const pricesToday: Record<string, number> = {};
+    for (const s of snaps) pricesToday[s.ticker] = s.price;
     if (opt.fill === 'sameClose') {
-      const res = book.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: true });
-      out.trades += res.events.filter(isActionable).length;
+      const res = TripleStrategy.attach(book).evaluateSnapshots({
+        snapshots: snaps,
+        prices: pricesToday,
+        year,
+        quarterLabel: quarterLabel(d),
+        isQuarterEnd: false,
+        accrueInterest: true,
+      });
+      out.trades += res.signals.length;
     } else {
       book.accrueCashMmfInterest();
       const sandbox = book.clone();
-      pending = sandbox.step(snaps, year, quarterLabel(d), false, undefined, { accrueInterest: false }).events.filter(isActionable);
+      const decision = TripleStrategy.attach(sandbox).evaluateSnapshots({
+        snapshots: snaps,
+        prices: pricesToday,
+        year,
+        quarterLabel: quarterLabel(d),
+        isQuarterEnd: false,
+        accrueInterest: false,
+      });
+      pending = decision.signals
+        .map((s) => s.raw)
+        .filter((e): e is EngineEvent => !!e);
     }
 
     const closes: Record<string, number> = {};

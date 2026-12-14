@@ -6,6 +6,9 @@
  */
 export type BrokerId = 'ALPACA_PAPER' | 'ALPACA_LIVE' | 'KIS_PAPER' | 'KIS_LIVE';
 
+export type { OpenOrderInfo } from '../risk/types';
+import type { OpenOrderInfo } from '../risk/types';
+
 export interface OrderIntent {
   broker: BrokerId;
   ticker: string;
@@ -38,6 +41,45 @@ export interface OrderResult {
 export interface BrokerAdapter {
   readonly broker: BrokerId;
   submitOrder(intent: OrderIntent): Promise<OrderResult>;
+}
+
+// ---------------------------------------------------------------------------
+// 리스크 계층이 쓰는 부가 조회 — 어댑터가 지원하면 주문 전에 실제로 확인한다.
+//   · 주문가능수량(KIS: 해외 psamount / 국내 psbl-order)
+//   · 미체결 주문(KIS: 해외 nccs / Alpaca: GET /v2/orders?status=open)
+// 지원하지 않는 브로커는 이 인터페이스를 구현하지 않는다 → 게이트가 '조회 불가'로 처리한다.
+// ---------------------------------------------------------------------------
+export interface OrderableRequest {
+  ticker: string;
+  side: 'BUY' | 'SELL';
+  /** 지정가(또는 기준가). 주문가능수량 계산에 쓰인다. */
+  price: number;
+  /** KIS 해외 거래소 힌트(NASD/NYSE/AMEX). */
+  exchange?: string;
+}
+
+export interface OrderableInfo {
+  /** 주문가능 수량(정수 주). */
+  qty: number;
+  /** 주문가능 금액(USD/KRW). 모르면 undefined. */
+  notional?: number;
+  /** 실제로 사용한 거래소 코드(NASD 등). */
+  exchange?: string;
+  /** 어느 필드에서 읽었는지(감사 로그용). */
+  source: string;
+}
+
+export interface BrokerRiskCapabilities {
+  /** 주문가능수량. 실패하면 ok:false + error. */
+  getOrderableQty(req: OrderableRequest): Promise<{ ok: boolean; info?: OrderableInfo; error?: string }>;
+  /** 미체결 주문. 실패하면 ok:false (게이트는 중복 검사를 건너뛰고 경고를 남긴다). */
+  getOpenOrders(ticker?: string): Promise<{ ok: boolean; orders: OpenOrderInfo[]; error?: string }>;
+}
+
+/** 런타임 판별 — 어댑터가 리스크 조회를 지원하는가. */
+export function hasRiskCapabilities(adapter: unknown): adapter is BrokerAdapter & BrokerRiskCapabilities {
+  const a = adapter as Partial<BrokerRiskCapabilities> | null;
+  return !!a && typeof a.getOrderableQty === 'function' && typeof a.getOpenOrders === 'function';
 }
 
 export function isLiveBroker(broker: BrokerId): boolean {

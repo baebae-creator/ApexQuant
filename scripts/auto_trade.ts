@@ -6,6 +6,12 @@
  * 읽는 환경변수(전부 GitHub Actions Secrets/Variables):
  *   BROKER_PROVIDER  alpaca_paper | alpaca_live | kis_paper | kis_live   (기본 alpaca_paper)
  *   TRADE_MODE       DRY_RUN | LIVE                                     (기본 DRY_RUN)
+ *   LIVE_CONFIRM     실계좌(*_live)에서 LIVE 주문에 필요한 명시 확인(1). 없으면 주문이 나가지 않는다.
+ *   RISK_KILL_SWITCH 1 이면 모든 주문 차단(긴급 정지)
+ *   MAX_DAILY_ORDERS / MAX_DAILY_NOTIONAL_USD / MAX_ORDER_QTY / MAX_ORDER_USD
+ *   REQUIRE_ORDERABLE (기본 1) 실계좌에서 주문가능수량 확인 실패 시 주문 차단
+ *   MAX_PRICE_BAND_PCT (기본 0.05) 기준가 대비 지정가 허용 폭
+ *   KIS_PAPER_SELL_TR (선택) 모의계좌 미국 매도 TR 덮어쓰기(기본 VTTT1001U)
  *   ALPACA_KEY_ID / ALPACA_SECRET_KEY
  *   KIS_APP_KEY / KIS_APP_SECRET / KIS_ACCOUNT_NO / KIS_PRODUCT_CODE(기본 01)
  *   TRADE_CAPITAL    (선택) 첫 실행 자본(USD). 없으면 브로커 현금을 쓴다.
@@ -25,6 +31,7 @@ import crypto from 'node:crypto';
 import { UNIVERSE } from '../src/data/universe';
 import { loadMarket } from '../src/lib/quotes';
 import { AlpacaByoAdapter, KisByoAdapter } from '../src/lib/broker';
+import { isLiveConfirmed, riskLimitsFromEnv, type RiskLimits } from '../src/lib/risk';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../src/lib/broker';
 import { emptyAllInState, renderAllInSummary, runAllIn, type AllInTradeState } from '../src/lib/autoTrade/allInRunner';
 import { ALLIN_INFRA, ALLIN_RULES, ALLIN_VACCINES } from '../src/engine/allIn';
@@ -78,6 +85,31 @@ function parseMode(raw: string | undefined): TradeMode {
   return value;
 }
 
+/** 실계좌 여부 — *_live 만 진짜 돈이 나간다. */
+function isRealMoney(provider: BrokerProvider): boolean {
+  return provider === 'kis_live' || provider === 'alpaca_live';
+}
+
+/**
+ * LIVE 실행 확인 — 실계좌는 TRADE_MODE=LIVE 만으로는 부족하다.
+ * (2026-12-14) TRADE_MODE 를 잘못 바꿔 실주문이 나가는 사고를 막는 두 번째 잠금장치.
+ */
+function riskFor(tradeMode: TradeMode, provider: BrokerProvider): { limits: RiskLimits; liveConfirmed: boolean; realMoney: boolean } {
+  const limits = riskLimitsFromEnv(env);
+  const confirmed = isLiveConfirmed(env);
+  const realMoney = isRealMoney(provider);
+  if (tradeMode === 'LIVE' && realMoney && !confirmed) {
+    fail(
+      `실계좌(${provider}) LIVE 주문은 명시적 확인이 필요합니다. ` +
+        'GitHub Secrets 에 LIVE_CONFIRM=1 을 넣고 다시 실행하세요. (DRY_RUN 은 확인 없이 돌아갑니다)',
+    );
+  }
+  if (tradeMode === 'LIVE' && !realMoney) {
+    console.log(`[safe] ${provider} 는 모의계좌입니다 — 실주문이 아닙니다.`);
+  }
+  return { limits, liveConfirmed: confirmed, realMoney };
+}
+
 function numberEnv(name: string, fallback: number): number {
   const raw = env[name];
   if (!raw) return fallback;
@@ -102,6 +134,8 @@ function buildAdapter(provider: BrokerProvider): BrokerAdapter | null {
     secret,
     account,
     env.KIS_PRODUCT_CODE || '01',
+    (url, init) => fetch(url, init),
+    env.KIS_PAPER_SELL_TR || '',
   );
 }
 
@@ -337,6 +371,7 @@ async function mainAllIn(): Promise<void> {
   });
 
   const pandemic = env.PANDEMIC_DECLARED && /^\d{4}-\d{2}-\d{2}$/.test(env.PANDEMIC_DECLARED) ? [env.PANDEMIC_DECLARED] : [];
+  const risk = riskFor(tradeMode, provider);
   const result = await runAllIn({
     now,
     provider,
@@ -347,7 +382,8 @@ async function mainAllIn(): Promise<void> {
     broker,
     adapter,
     submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,
-    caps: { minOrderNotional: numberEnv('MIN_ORDER_USD', 10), maxOrderUsd: numberEnv('MAX_ORDER_USD', 0) },
+    caps: { minOrderNotional: risk.limits.minOrderNotionalUsd, maxOrderUsd: risk.limits.maxOrderNotionalUsd },
+    risk,
     rules: { pandemics: [...ALLIN_RULES.pandemics, ...pandemic] },
     vaccines,
     log: SUMMARY_DETAIL === 'minimal' ? () => undefined : (line) => console.log(line),
@@ -405,6 +441,12 @@ async function main(): Promise<void> {
 
   const market = await fetchMarket();
   console.log(`[market] quotes=${Object.keys(market.quotes).length} · usdKrw=${market.usdKrw.toFixed(1)}`);
+  const risk = riskFor(tradeMode, provider);
+  console.log(
+    `[risk] min=$${risk.limits.minOrderNotionalUsd} max=$${risk.limits.maxOrderNotionalUsd || '—'} · ` +
+      `daily=${risk.limits.maxDailyOrders}건/$${risk.limits.maxDailyNotionalUsd || '—'} · ` +
+      `kill=${risk.limits.killSwitch ? 'ON' : 'off'} · confirmed=${risk.liveConfirmed ? 'yes' : 'no'}`,
+  );
   const result = await runAutoTrade({
     now,
     provider,
@@ -415,9 +457,10 @@ async function main(): Promise<void> {
     broker,
     adapter,
     submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,
+    risk,
     caps: {
-      minOrderNotional: numberEnv('MIN_ORDER_USD', 10),
-      maxOrderUsd: numberEnv('MAX_ORDER_USD', 0),
+      minOrderNotional: risk.limits.minOrderNotionalUsd,
+      maxOrderUsd: risk.limits.maxOrderNotionalUsd,
     },
     log: SUMMARY_DETAIL === 'minimal' ? () => undefined : (line) => console.log(line),
   });
@@ -453,6 +496,7 @@ async function main(): Promise<void> {
           eventCount: report.events,
           positionCount: report.positions.length,
           intents: report.intents.map((i) => ({ side: i.side, status: i.status, ok: i.ok })),
+          rejected: report.rejectedOrders.map((r) => ({ side: r.side, code: r.code })),
           warningCount: report.warnings.length,
         }
       : {
@@ -471,6 +515,8 @@ async function main(): Promise<void> {
             orderId: i.orderId ?? null,
             ok: i.ok,
           })),
+          rejectedOrders: report.rejectedOrders,
+          risk: result.state.risk ?? null,
           warnings: report.warnings,
         };
   console.log(JSON.stringify(detail, null, 2));
