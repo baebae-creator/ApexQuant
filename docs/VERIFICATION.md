@@ -140,3 +140,53 @@ MDD −45.33% → −57.84%), so it is not called by `step()`, `scan` or any tra
 - Store billing (Pro is a local demo; no charge).
 - Yahoo endpoints from a real device (web QA used fixture proxy; native uses the same chart
   API directly, with cached fallback).
+
+---
+
+## 8. 2026-12-15 — main strategy switched to `13F clone 70% + defense / dip 30%` (0.1.9 · vc11)
+
+User decision: "이거로 싹 바꾸자" — the 13F mode becomes the **default (main)** strategy and the
+triple engine is kept as a selectable secondary preset.
+
+- New `src/data/thirteenF.ts`: Duquesne 35% (NTRA 25 · STX 20 · AMZN 20 · TSM 20 · TEVA 15),
+  Renaissance 35% (MU 25 · AMD 20 · GOOGL 20 · PLTR 20 · CRWD 15), SGOV 24% + GLD 6% standby,
+  dip rule −12% / +5% / −7% / 10 days, 8% of NAV per dip, max 3 concurrent.
+- New `src/engine/thirteenF.ts`: `planThirteenF()` (dip exits → dip entries → 1%-of-NAV band
+  rebalance, sells before buys) and `applyTfSignal()` (SGOV standby funds dips, $50 minimum order,
+  same-ticker position merge). Dip positions sit inside the 30% defense sleeve, so the 13F clone
+  weights are never sold to fund a dip.
+- Store: `tuning.mode` (`THIRTEEN_F` default, `TRIPLE` secondary), TF scan path, TF signal execution,
+  TF rows in the track allocation, mode-aware quote loading (TF tickers fetched in 13F mode).
+- UI: strategy-mode selector, 13F mode card (weights + dip rules + look-ahead label), 13F backtest
+  card, Home 13F sleeve card, 13F watchlist, gauge targets 70/6/24, briefing lines for the 13F mode.
+- Backtest (`scratch/tf_backtest.py`, Yahoo adjusted daily bars 2015-01-02 ~ 2026-12-14,
+  0.05% per trade, before tax):
+  - **+25.46% CAGR / −40.80% MDD / Sharpe 0.99** (S&P 500 +12.58% / −33.72%), $100,000 → $1,502,904
+  - 2020-06 ~ 2026-12: +34.79% CAGR, S&P 500 +15.02%
+  - dip rule off, same account: +23.59% CAGR / −33.30% MDD — the dip overlay raised return **and**
+    drawdown; both numbers are on the card.
+  - 1,409 dip trades, 57.6% win (655 take-profit · 398 stop · 356 ten-day exits).
+  - **Holdings are the latest 13F filings, fixed today → look-ahead + survivorship bias.** Names
+    enter at their listing date (NTRA 2015-07, CRWD 2019-06, PLTR 2020-09) and their weight waits
+    in T-bills before that (SGOV from 2020-06, BIL before). The card states this.
+
+Verification for this build:
+
+```
+$ npx tsc --noEmit
+(no output, exit 0)
+
+$ npm test
+# tests 182
+# pass 182
+# fail 0
+```
+
+- `test/thirteenF.test.ts` (19): weight table (sleeves 35/35, inner 100, targets 8.75% … 24% / 6%,
+  sum 1.0), first build of $100,000 into 12 targets, 1%-band rebalance (sell → buy), drift below the
+  band ignored, dip entry at −12.1% but not −11.9%, 8%-of-NAV sizing, no dip without standby,
+  +5% / −7% / 10-day exits, one position per ticker & max 3 concurrent, SGOV funding, $50 minimum,
+  partial/full sells, same-ticker merge, `tfNav` isolation, dip open does not sell the clone book,
+  backtest-card numbers and annual-bar compounding.
+- Existing 163 tests unchanged and passing (triple engine, presets, BTC cycle, Buffett exits,
+  position merge, broker contracts, allocation, briefing).

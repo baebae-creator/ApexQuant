@@ -1,9 +1,11 @@
 # ApexQuant
 
 A **self-directed quant automation and paper-trading tool** for Android (Expo / React Native).
-It ports the user's `GuruPickTripleEngine` strategy — three tracks, a cash/gold waterfall,
-a Bitcoin 4-year cycle policy and dynamic sector relative-strength leadership — into an
-on-device app with a $100,000 paper account and bring-your-own broker API keys.
+The main strategy is **13F clone 70% + defense / dip 30%** (default): a fixed 13F clone book
+(Duquesne 35% · Renaissance 35%), a T-bill + gold standby sleeve (SGOV 24% · GLD 6%) and a dip rule
+(−12% close entry, +5% / −7% / 10-day exits). The earlier `GuruPickTripleEngine` strategy — three
+tracks, a cash/gold waterfall, a Bitcoin 4-year cycle and dynamic sector leadership — stays in the
+app as a selectable secondary mode. A $100,000 paper account and bring-your-own broker API keys.
 
 > **Not investment advice.** ApexQuant does not manage assets, does not place discretionary
 > trades and does not recommend securities. You configure the rules, you connect your own
@@ -39,7 +41,18 @@ on-device app with a $100,000 paper account and bring-your-own broker API keys.
 - Empty-state actions: run a scan or load a sample paper book.
 
 ### 2. Engine & Signals
-- **Strategy & rules** (top of the tab, mirrored in Settings): three presets —
+- **Strategy mode** (top of the tab): `13F clone + defense / dip (70 : 30)` is the default, with
+  `Triple engine (3 engines + BTC + Buffett exits)` as the secondary preset. Switching keeps each
+  mode's own settings; scans, paper execution, the weight donut and the backtest card all follow
+  the selected mode.
+- **13F mode card** — Duquesne 35% (NTRA 25 · STX 20 · AMZN 20 · TSM 20 · TEVA 15), Renaissance 35%
+  (MU 25 · AMD 20 · GOOGL 20 · PLTR 20 · CRWD 15), SGOV 24% + GLD 6% standby, dip rule −12% / +5% /
+  −7% / 10 days, and the honest label **“latest 13F holdings, fixed today — look-ahead bias”**.
+- **13F backtest card** — 2015-01 ~ 2026-12: **+25.46% CAGR / −40.80% MDD** (S&P 500 +12.58%),
+  2020-06 ~ 2026: +34.79%, 1,409 dip trades (58% win), and the comparison with the dip rule off
+  (+23.59% / −33.30%) so the trade-off is visible. Holdings are today’s filings → look-ahead and
+  survivorship bias are stated on the card.
+- **Strategy & rules** (triple mode): three presets —
   `Triple Engine Default` (5x Long 65% · Discount 20% · Bounce −50% · TP +400% · SL −15% · BTC 4Y ON),
   `Aggressive Growth` (80% · 15% · −35% · +400% · −20%), `Defensive Cash / Gold`
   (45% · 25% · −55% · +200% · −12%) — plus custom rules: take-profit +200/+400/+700%,

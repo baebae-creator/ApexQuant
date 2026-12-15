@@ -125,6 +125,15 @@ export function signalTitleKey(action: string): string {
   if (action === 'SELL_ALL') return 'signal.sellAll';
   if (action === 'BTC_CYCLE_FORCE_EXIT') return 'signal.btcExit';
   if (action === 'SEED_FOREVER_TECH') return 'signal.foreverTech';
+  // '13F 클론 + 방어·급락' 모드 시그널
+  if (action === 'BUY_TF_CLONE') return 'signal.tfClone';
+  if (action === 'SELL_TF_CLONE') return 'signal.tfCloneTrim';
+  if (action === 'BUY_TF_DEFENSE') return 'signal.tfDefense';
+  if (action === 'SELL_TF_DEFENSE') return 'signal.tfDefenseTrim';
+  if (action === 'BUY_TF_DIP') return 'signal.tfDipBuy';
+  if (action === 'SELL_TF_DIP_TAKE_PROFIT') return 'signal.tfDipTakeProfit';
+  if (action === 'SELL_TF_DIP_STOP_LOSS') return 'signal.tfDipStopLoss';
+  if (action === 'SELL_TF_DIP_TIME_EXIT') return 'signal.tfDipTimeExit';
   return 'signal.buyLong';
 }
 

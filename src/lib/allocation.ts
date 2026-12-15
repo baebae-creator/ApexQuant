@@ -30,6 +30,12 @@ export interface AllocationInput {
   cashValue: number;
   /** 5x Long 트랙 상한(0.65 = 65%). */
   longMaxPct: number;
+  /**
+   * 목표 비중 직접 지정(%) — '13F 클론 + 방어·급락' 모드처럼 주식/금/현금 목표가 다른 전략이 쓴다.
+   * 주지 않으면 기존 규칙(longMaxPct·금 15%·현금 나머지) 그대로다.
+   */
+  stockTargetPct?: number;
+  goldTargetPct?: number;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -40,9 +46,15 @@ export function allocationPlan(input: AllocationInput): AllocationBucket[] {
   const nav = safe(input.nav);
   const total = nav > 0 ? nav : 0;
 
-  const stockTarget = clamp(Math.round(safe(input.longMaxPct) * 100), CASH_MIN_TARGET_PCT + GOLD_TARGET_PCT, 90);
-  const goldTarget = Math.min(GOLD_TARGET_PCT, Math.max(0, 100 - stockTarget - CASH_MIN_TARGET_PCT));
-  const cashTarget = 100 - stockTarget - goldTarget;
+  const stockTarget =
+    input.stockTargetPct !== undefined
+      ? clamp(Math.round(safe(input.stockTargetPct)), 0, 100)
+      : clamp(Math.round(safe(input.longMaxPct) * 100), CASH_MIN_TARGET_PCT + GOLD_TARGET_PCT, 90);
+  const goldTarget =
+    input.goldTargetPct !== undefined
+      ? clamp(Math.round(safe(input.goldTargetPct)), 0, Math.max(0, 100 - stockTarget))
+      : Math.min(GOLD_TARGET_PCT, Math.max(0, 100 - stockTarget - CASH_MIN_TARGET_PCT));
+  const cashTarget = Math.max(0, 100 - stockTarget - goldTarget);
 
   const rows: { key: AllocationKey; value: number; targetPct: number }[] = [
     { key: 'stock', value: Math.max(0, safe(input.stockValue)), targetPct: stockTarget },

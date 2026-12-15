@@ -106,6 +106,8 @@ export const TRACK_COLORS: Record<string, string> = {
   CASH_GOLD: C.gold,
   DEFENSE_PARKING: C.gold,
   FOREVER_TECH: C.greenBright,
+  TF_CLONE: C.blue,
+  TF_DIP: C.amberBright,
 };
 
 export const TRACK_LABEL_KEY: Record<string, string> = {
@@ -114,6 +116,8 @@ export const TRACK_LABEL_KEY: Record<string, string> = {
   PANDEMIC_VACCINE: 'track.vaccine',
   DEFENSE_PARKING: 'track.parking',
   FOREVER_TECH: 'track.foreverTech',
+  TF_CLONE: 'track.tfClone',
+  TF_DIP: 'track.tfDip',
 };
 
 export const REGIME_COLOR: Record<string, { fg: string; bg: string; line: string }> = {

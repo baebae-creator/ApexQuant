@@ -25,7 +25,15 @@
 
 export type AssetClass = 'EQUITY' | 'CRYPTO_BTC' | 'GOLD' | 'CASH_MMF';
 /** 마지막 `FOREVER_TECH` 는 2026-12-13 폐지된 영구 보유 트랙 — 저장된 옛 포지션 표시용으로만 남긴다. */
-export type Track = 'LONG_400X' | 'CRASH_BOUNCE' | 'PANDEMIC_VACCINE' | 'DEFENSE_PARKING' | 'FOREVER_TECH';
+export type Track =
+  | 'LONG_400X'
+  | 'CRASH_BOUNCE'
+  | 'PANDEMIC_VACCINE'
+  | 'DEFENSE_PARKING'
+  | 'FOREVER_TECH'
+  // 2026-12-14 추가 — '13F 클론 + 방어·급락' 모드의 보유(엔진은 src/engine/thirteenF.ts 가 맡는다).
+  | 'TF_CLONE'
+  | 'TF_DIP';
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
 export type BtcCycleAction = 'HOLD' | 'SELL_EXIT' | 'STRICT_NO_HOLD';

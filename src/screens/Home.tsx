@@ -14,6 +14,7 @@ import { useStore, type Tab } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtPct, fmtTimeAgo, fmtUsdPrice } from '../lib/format';
 import { WATCHLIST } from '../data/universe';
+import { TF_CLONE_TICKERS } from '../data/thirteenF';
 import { Card, Divider, Pill, SectionTitle, Btn } from '../components/UI';
 import { Icon } from '../components/Icon';
 import { Sparkline } from '../components/Charts';
@@ -51,6 +52,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const lastScan = state.scan?.at ?? null;
   const regimeTone = REGIME_COLOR[regime.regime] ?? REGIME_COLOR.NORMAL;
   const empty = state.book.positions.length === 0 && Math.abs(state.book.cash - state.book.startCash) < 1;
+  const tf = state.tuning.mode === 'THIRTEEN_F';
+  // 13F 메인 모드에서는 관심 종목도 13F 클론 10종목을 보여 준다.
+  const watchSymbols = tf ? TF_CLONE_TICKERS : WATCHLIST;
+  const clonePct = allocation.find((a) => a.track === 'TF_CLONE')?.pct ?? 0;
+  const standbyPct = allocation.find((a) => a.track === 'DEFENSE_PARKING')?.pct ?? 0;
+  const dipCount = state.book.positions.filter((p) => p.track === 'TF_DIP').length;
 
   return (
     <ScrollView
@@ -156,6 +163,25 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
           </Text>
         </Card>
 
+        {tf ? (
+          <Card style={{ flex: 1 }} pad={13} tone="green">
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={[T.micro, { fontSize: 9.5 }]} numberOfLines={1}>
+                {t('tf.clone').toUpperCase()}
+              </Text>
+              <Icon name="layers" size={13} color={C.blueBright} />
+            </View>
+            <Text style={[T.numSm, { marginTop: 7 }]} numberOfLines={1}>
+              {clonePct.toFixed(1)}%
+            </Text>
+            <View style={{ marginTop: 3 }}>
+              <Pill label={t('tf.pill')} tone="green" size="xs" />
+            </View>
+            <Text style={[T.meta, { fontSize: 10, marginTop: 5, lineHeight: 14 }]} numberOfLines={3}>
+              {t('home.tfDipStatus', { n: dipCount, pct: standbyPct.toFixed(1) })}
+            </Text>
+          </Card>
+        ) : (
         <Card style={{ flex: 1 }} pad={13} tone={btcRule === 'STRICT_NO_HOLD' ? 'red' : btcRule === 'SELL_EXIT' ? 'amber' : 'green'}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Text style={[T.micro, { fontSize: 9.5 }]}>{t('home.btcCycle').toUpperCase()}</Text>
@@ -171,6 +197,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             {btcRule === 'HOLD' ? t('home.btcHold') : btcRule === 'SELL_EXIT' ? t('home.btcExit') : t('home.btcNoHold')}
           </Text>
         </Card>
+        )}
       </View>
 
       {/* 자산 배분 게이지 — 주식 / 금 / 현금·MMF 현재 vs 목표 */}
@@ -187,7 +214,11 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
           <Text style={[T.meta, { fontSize: 9.5 }]}>{t('engine.trackCaps')}</Text>
           <Text style={[T.meta, { fontSize: 9.5 }]} numberOfLines={1}>
-            {Math.round(state.tuning.longMaxPct * 100)}% / {Math.round(state.tuning.bounceMaxPct * 100)}% / {Math.round(state.tuning.vaccineMaxPct * 100)}%
+            {state.tuning.mode === 'THIRTEEN_F'
+              ? t('tf.allocTargets')
+              : `${Math.round(state.tuning.longMaxPct * 100)}% / ${Math.round(state.tuning.bounceMaxPct * 100)}% / ${Math.round(
+                  state.tuning.vaccineMaxPct * 100,
+                )}%`}
           </Text>
         </View>
         <View style={{ marginTop: 9, gap: 8 }}>
@@ -268,7 +299,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
       <View style={{ marginTop: 18 }}>
         <SectionTitle label={t('home.watchlist').toUpperCase()} right={t('home.refreshQuotes')} onRight={refreshQuotes} />
         <Card pad={0}>
-          {WATCHLIST.map((sym, i) => {
+          {watchSymbols.map((sym, i) => {
             const q = market?.quotes[sym];
             const positive = (q?.changePct ?? 0) >= 0;
             return (

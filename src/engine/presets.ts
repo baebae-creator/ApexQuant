@@ -12,6 +12,29 @@ export type PresetId = 'triple_default' | 'aggressive' | 'defensive';
 export type PresetBadge = PresetId | 'custom';
 export type ExecutionMode = 'SIGNAL_ONLY' | 'PAPER_AUTO' | 'BYO_CONFIRM';
 
+/**
+ * 전략 모드 — 프리셋(규칙 값 묶음)보다 위에 있는 선택이다(2026-12-14).
+ *
+ * · `TRIPLE`(기본): 기존 3중 엔진 + BTC 4년 주기 + 버핏식 매도. 아래 프리셋 3종·커스텀 규칙이
+ *   이 모드의 규칙값이다. 앱을 처음 켠 상태의 기본값이라 지금까지의 동작이 그대로 유지된다.
+ * · `THIRTEEN_F`: '13F 클론 70% + 방어·급락 30%' 모드. 고정 종목·비중으로 운용하고
+ *   급락 규칙(−12% 진입 / +5% 익절 / −7% 손절 / 10일)으로 대기 자금을 쓴다.
+ *   엔진은 `src/engine/thirteenF.ts`, 종목·비중은 `src/data/thirteenF.ts`.
+ */
+export type StrategyMode = 'TRIPLE' | 'THIRTEEN_F';
+
+/**
+ * 모드 목록 — 2026-12-15 사용자 결정("이거로 싹 바꾸자")으로 **13F 클론 모드가 기본(메인)** 이고,
+ * 트리플 엔진은 선택 가능한 보조 프리셋으로 내려간다. 순서가 화면 순서이기도 하다.
+ */
+export const STRATEGY_MODES: { id: StrategyMode; labelKey: string; noteKey: string }[] = [
+  { id: 'THIRTEEN_F', labelKey: 'mode.thirteenF', noteKey: 'mode.thirteenFNote' },
+  { id: 'TRIPLE', labelKey: 'mode.triple', noteKey: 'mode.tripleNote' },
+];
+
+/** 앱의 기본 전략 — 새로 설치했거나 저장값에 모드가 없을 때 이 모드로 시작한다. */
+export const DEFAULT_MODE: StrategyMode = 'THIRTEEN_F';
+
 /** 화면이 읽고 쓰는 규칙 값. StrategyConfig 의 해당 필드와 1:1 로 대응한다. */
 export interface RuleSet {
   /** LONG_400X 트랙 최대 비중(0.65 = 65%). */

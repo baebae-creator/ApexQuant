@@ -48,6 +48,7 @@ import { fmtMoney, setKrwRate } from './lib/format';
 import { DEFAULT_USD_KRW } from './lib/fx';
 import { dispatchPatch, orderDispatchNeedsPro, type OrderDispatchMode } from './lib/dispatch';
 import {
+  DEFAULT_MODE,
   DEFAULT_RULES,
   applyRulesToConfig,
   matchPreset,
@@ -57,7 +58,17 @@ import {
   type PresetBadge,
   type PresetId,
   type RuleSet,
+  type StrategyMode,
 } from './engine/presets';
+import {
+  applyTfSignal,
+  isTfTrack,
+  planThirteenF,
+  tfNav,
+  type TfQuoteView,
+  type TfSignal,
+} from './engine/thirteenF';
+import { TF_TICKERS } from './data/thirteenF';
 import {
   buildRecords,
   buildSnapshots,
@@ -82,6 +93,8 @@ export type Tab = 'home' | 'engine' | 'broker' | 'settings';
 export type ProReason = 'general' | 'broker' | 'signals';
 
 export interface StrategyTuning extends RuleSet {
+  /** 전략 모드 — 트리플 엔진(기본) / 13F 클론 + 방어·급락. */
+  mode: StrategyMode;
   bounceMaxPct: number;
   vaccineMaxPct: number;
   mmfRate: number;
@@ -186,6 +199,9 @@ export interface Persisted {
 
 const defaultTuning: StrategyTuning = {
   ...DEFAULT_RULES,
+  // 2026-12-15 사용자 결정 — 기본(메인) 전략은 '13F 클론 70% + 방어·급락 30%'.
+  // 3중 엔진은 모드 선택에서 고르는 보조 프리셋으로 남긴다.
+  mode: DEFAULT_MODE,
   bounceMaxPct: 0.15,
   vaccineMaxPct: 0.15,
   mmfRate: 0.035,
@@ -203,6 +219,9 @@ function sanitizeTuning(raw: Partial<StrategyTuning> | undefined): StrategyTunin
       ? raw.executionMode
       : base.executionMode;
   return {
+    // 저장값에 모드가 없거나(업데이트 직후) 알 수 없는 값이면 새 기본 전략으로 간다.
+    // 명시적으로 'TRIPLE' 을 고른 사용자만 3중 엔진으로 돌아간다.
+    mode: raw.mode === 'TRIPLE' ? 'TRIPLE' : DEFAULT_MODE,
     longMaxPct: clampPct(num(raw.longMaxPct, base.longMaxPct), 0.1, 0.9),
     bounceMaxPct: clampPct(num(raw.bounceMaxPct, base.bounceMaxPct), 0.05, 0.4),
     vaccineMaxPct: clampPct(num(raw.vaccineMaxPct, base.vaccineMaxPct), 0.05, 0.4),
@@ -357,6 +376,9 @@ interface StoreValue {
   setPro: (v: boolean) => void;
   setTuning: (patch: Partial<StrategyTuning>) => void;
   applyPreset: (id: PresetId) => void;
+  /** 전략 모드 전환 — 트리플 엔진 ↔ 13F 클론 + 방어·급락. */
+  setMode: (mode: StrategyMode) => void;
+  mode: StrategyMode;
   setExecutionMode: (mode: ExecutionMode) => void;
   setAutoExecute: (v: boolean) => void;
   detailTicker: string | null;
@@ -477,7 +499,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loaded || market) return;
     setMarketLoading(true);
-    loadMarket(WATCHLIST, { onProgress: (done, total) => setMarketProgress({ done, total }) })
+    loadMarket(symbolsForMode(stateRef.current.tuning.mode), { onProgress: (done, total) => setMarketProgress({ done, total }) })
       .then((m) => {
         applyMarket(m);
         setKrwRate(m.usdKrw);
@@ -485,7 +507,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       .catch(() => undefined)
       .finally(() => setMarketLoading(false));
   }, [applyMarket, loaded, market]);
-
   const openPro = useCallback((reason: ProReason = 'general') => setProModal(reason), []);
   const closePro = useCallback(() => setProModal(null), []);
 
@@ -522,6 +543,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })),
     [update],
   );
+  /** 모드를 바꿀 때는 규칙값을 건드리지 않는다 — 각 모드의 설정이 그대로 남아 있다. */
+  const setMode = useCallback(
+    (mode: StrategyMode) =>
+      update((p) => ({
+        ...p,
+        tuning: { ...p.tuning, mode },
+        scan: null,
+      })),
+    [update],
+  );
   const setExecutionMode = useCallback(
     (executionMode: ExecutionMode) =>
       update((p) => ({
@@ -545,7 +576,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshQuotes = useCallback(async () => {
     setMarketLoading(true);
     try {
-      const m = await loadMarket(WATCHLIST, { force: true, onProgress: (done, total) => setMarketProgress({ done, total }) });
+      const m = await loadMarket(symbolsForMode(stateRef.current.tuning.mode), { force: true, onProgress: (done, total) => setMarketProgress({ done, total }) });
       applyMarket(m);
       setKrwRate(m.usdKrw);
     } catch {
@@ -566,7 +597,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (QA_OFFLINE || quoteBusy.current) return;
     quoteBusy.current = true;
     try {
-      const m = await loadMarket(WATCHLIST, { force: true, light: !full });
+      const m = await loadMarket(full ? symbolsForMode(stateRef.current.tuning.mode) : WATCHLIST, { force: true, light: !full });
       setKrwRate(m.usdKrw);
       const prev = marketRef.current;
       applyMarket(
@@ -685,12 +716,114 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const current = marketRef.current;
         const m =
           force || !current
-            ? await loadMarket(WATCHLIST, { force, onProgress: (done, total) => setMarketProgress({ done, total }) })
+            ? await loadMarket(symbolsForMode(stateRef.current.tuning.mode), { force, onProgress: (done, total) => setMarketProgress({ done, total }) })
             : current;
         applyMarket(m);
         setKrwRate(m.usdKrw);
 
         const prev = stateRef.current;
+
+        // ------------------------------------------------------------------
+        // '13F 클론 + 방어·급락' 모드 — 기존 3중 엔진 대신 이 엔진만 돌린다.
+        // ------------------------------------------------------------------
+        if (prev.tuning.mode === 'THIRTEEN_F') {
+          const now = new Date();
+          const today = dayKey(now.getTime());
+          const priceMap = pricesOf(m);
+          const quotes: Record<string, TfQuoteView | undefined> = {};
+          for (const [ticker, q] of Object.entries(m.quotes)) {
+            if (q && q.price > 0) quotes[ticker] = { price: q.price, peak1y: q.peak1y };
+          }
+          const plan = planThirteenF({
+            cash: prev.book.cash,
+            positions: prev.book.positions,
+            quotes,
+            now,
+          });
+          const todayKeys = new Set(prev.signals.filter((s) => s.day === today).map((s) => s.key));
+          const fresh: SignalItem[] = plan.signals
+            .filter((s) => !todayKeys.has(signalKey({ track: s.track, ticker: s.ticker, action: s.action }, today)))
+            .map((s, i) => toTfSignalItem(s, today, now.getTime() + i));
+
+          let book = prev.book;
+          const executedNow: SignalItem[] = [];
+          if (prev.autoExecute && fresh.length) {
+            let live = { cash: prev.book.cash, positions: prev.book.positions };
+            const newTrades: TradeRecord[] = [];
+            for (const s of fresh) {
+              const res = applyTfSignal(live, {
+                side: isBuyEvent(s) ? 'BUY' : 'SELL',
+                track: s.track as 'TF_CLONE' | 'TF_DIP' | 'DEFENSE_PARKING',
+                ticker: s.ticker,
+                amount: s.amount ?? 0,
+                price: s.price ?? priceMap[s.ticker] ?? 0,
+                prices: priceMap,
+                at: now.toISOString(),
+              });
+              if (!res.ok || !(res.amount > 0)) continue;
+              live = { cash: res.cash, positions: res.positions };
+              executedNow.push({ ...s, status: 'executed' });
+              newTrades.push({
+                id: `tr_${now.getTime()}_${newTrades.length}`,
+                at: now.getTime(),
+                side: isBuyEvent(s) ? 'BUY' : 'SELL',
+                ticker: s.ticker,
+                track: s.track,
+                amount: res.amount,
+                price: s.price ?? priceMap[s.ticker] ?? 0,
+                action: s.action,
+              });
+            }
+            if (executedNow.length) {
+              const navNow = GuruPickTripleEngine.fromState(configFor(prev), live.cash, live.positions).portfolioValue(priceMap);
+              book = {
+                ...prev.book,
+                cash: live.cash,
+                positions: live.positions,
+                hwm: Math.max(prev.book.hwm, navNow),
+                trades: [...prev.book.trades, ...newTrades].slice(-200),
+                navHistory: appendNav(prev.book.navHistory, navNow),
+              };
+            }
+          }
+
+          const carried = prev.signals.map((s) =>
+            s.status === 'pending' && s.day !== today ? { ...s, status: 'dismissed' as const } : s,
+          );
+          const mergedSignals = [
+            ...executedNow,
+            ...fresh.filter((f) => !executedNow.some((e) => e.key === f.key)),
+            ...carried,
+          ]
+            .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+            .slice(0, 80);
+
+          const info: ScanInfo = {
+            at: now.getTime(),
+            regime: regimeOf(m),
+            vix: m.vix.price,
+            btcRule: new BitcoinCyclePolicy().getActionForDate(now),
+            leader: null,
+            runnerUp: null,
+            sectorScores: {},
+            candidates: [],
+            vaccinePool: [],
+            offline: m.offline,
+            nav: tfNav({ cash: book.cash, positions: book.positions }, priceMap),
+          };
+
+          update((cur) => ({ ...cur, book, signals: mergedSignals, scan: info }));
+
+          if (executedNow.length) {
+            setToast(
+              prev.lang === 'ko'
+                ? `${executedNow.length}건 집행했습니다`
+                : `${executedNow.length} signal(s) executed`,
+            );
+          }
+          return;
+        }
+
         const regime = regimeOf(m);
         const records = buildRecords(m);
         const cfg = configFor(prev);
@@ -914,6 +1047,52 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const mkt = marketRef.current;
       const prices = pricesOf(mkt);
       const price = signal.price ?? mkt?.quotes[signal.ticker]?.price ?? 0;
+
+      // '13F 클론 + 방어·급락' 모드 시그널 — SGOV 대기 자금까지 보는 자체 집행기를 쓴다.
+      if (/^(BUY|SELL)_TF_/.test(signal.action)) {
+        const res = applyTfSignal(
+          { cash: cur.book.cash, positions: cur.book.positions },
+          {
+            side: isBuyEvent(signal) ? 'BUY' : 'SELL',
+            track: signal.track as 'TF_CLONE' | 'TF_DIP' | 'DEFENSE_PARKING',
+            ticker: signal.ticker,
+            amount: signal.amount ?? 0,
+            price,
+            prices,
+            at: new Date().toISOString(),
+          },
+        );
+        if (!res.ok || !(res.amount > 0)) {
+          setToast('signal.notApplied');
+          return;
+        }
+        const tfTrade: TradeRecord = {
+          id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          at: Date.now(),
+          side: isBuyEvent(signal) ? 'BUY' : 'SELL',
+          ticker: signal.ticker,
+          track: signal.track,
+          amount: res.amount,
+          price,
+          action: signal.action,
+        };
+        update((p) => ({
+          ...p,
+          book: {
+            ...p.book,
+            cash: res.cash,
+            positions: res.positions,
+            trades: [...p.book.trades, tfTrade].slice(-200),
+            navHistory: appendNav(
+              p.book.navHistory,
+              GuruPickTripleEngine.fromState(configFor(p), res.cash, res.positions).portfolioValue(prices),
+            ),
+          },
+          signals: p.signals.map((s) => (s.id === id ? { ...s, status: 'executed' } : s)),
+        }));
+        return;
+      }
+
       const engine = engineFromBook(cur);
       const applied = engine.applySignal(
         {
@@ -1347,6 +1526,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const bounceV = engine.trackValue('CRASH_BOUNCE', prices);
     const vaxV = engine.trackValue('PANDEMIC_VACCINE', prices);
     const legacyForeverV = engine.trackValue('FOREVER_TECH', prices);
+    // 13F 모드의 두 슬리브 — 대기 SGOV/GLD 는 기존 방어 트랙(DEFENSE_PARKING)에 들어간다.
+    const tfCloneV = engine.trackValue('TF_CLONE', prices);
+    const tfDipV = engine.trackValue('TF_DIP', prices);
     const parkingV = engine.trackValue('DEFENSE_PARKING', prices) + engine.cash;
     const total = Math.max(1, nav);
     return [
@@ -1355,6 +1537,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       { track: 'PANDEMIC_VACCINE', value: vaxV, pct: (vaxV / total) * 100, capPct: state.tuning.vaccineMaxPct * 100 },
       // 폐지된 영구 보유 트랙 — 옛 저장 포지션이 남아 있을 때만 주식 비중에 포함한다.
       ...(legacyForeverV > 0 ? [{ track: 'FOREVER_TECH', value: legacyForeverV, pct: (legacyForeverV / total) * 100 }] : []),
+      ...(state.tuning.mode === 'THIRTEEN_F'
+        ? [
+            { track: 'TF_CLONE', value: tfCloneV, pct: (tfCloneV / total) * 100 },
+            { track: 'TF_DIP', value: tfDipV, pct: (tfDipV / total) * 100 },
+          ]
+        : []),
       { track: 'DEFENSE_PARKING', value: parkingV, pct: (parkingV / total) * 100 },
     ];
   }, [engine, nav, prices, state.tuning]);
@@ -1425,6 +1613,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setPro,
     setTuning,
     applyPreset,
+    setMode,
+    mode: state.tuning.mode,
     setExecutionMode,
     setAutoExecute,
     detailTicker,
@@ -1483,6 +1673,11 @@ function clampPct(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+/** 모드별로 받아야 하는 시세 — 13F 모드는 클론 10종목 + SGOV/GLD 를 함께 받는다. */
+function symbolsForMode(mode: StrategyMode): string[] {
+  return mode === 'THIRTEEN_F' ? TF_TICKERS : WATCHLIST;
+}
+
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }
@@ -1524,6 +1719,27 @@ function toSignalItem(e: EngineEvent, day: string, at: number, prices: Record<st
     assetClass: typeof e.assetClass === 'string' ? e.assetClass : 'EQUITY',
     sector: typeof e.sector === 'string' ? e.sector : 'GENERAL',
     stopLow: typeof e.stopLow === 'number' ? e.stopLow : undefined,
+    status: 'pending',
+  };
+}
+
+function toTfSignalItem(s: TfSignal, day: string, at: number): SignalItem {
+  return {
+    id: `sig_${at}_${Math.random().toString(36).slice(2, 7)}`,
+    key: signalKey({ track: s.track, ticker: s.ticker, action: s.action }, day),
+    at,
+    day,
+    track: s.track,
+    ticker: s.ticker,
+    action: s.action,
+    amount: s.amount,
+    price: s.price,
+    shares: s.shares,
+    pnlPct: s.pnlPct,
+    reasonCode: s.reasonCode,
+    reasonParams: s.reasonParams,
+    assetClass: s.assetClass,
+    sector: s.sector,
     status: 'pending',
   };
 }

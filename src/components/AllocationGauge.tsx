@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { allocationPlan, largestDrift, type AllocationKey } from '../lib/allocation';
 import { fmtMoney } from '../lib/format';
+import { TF_CLONE_PCT, TF_DEFENSE_ALLOC, TF_STANDBY_TICKER } from '../data/thirteenF';
 import { Card } from './UI';
 import { Icon } from './Icon';
 
@@ -19,12 +20,31 @@ const META: Record<AllocationKey, { color: string; labelKey: string; bodyKey: st
  * 목표 틱(세로선)보다 채워진 부분이 길면 목표 초과, 짧으면 미달이다.
  */
 export function AllocationGauge() {
-  const { state, nav, allocation, waterfall } = useStore();
+  const { state, nav, allocation, waterfall, prices } = useStore();
   const { t } = useI18n();
   const currency = state.currency;
   const ratePct = (state.tuning.mmfRate * 100).toFixed(1);
 
   const buckets = useMemo(() => {
+    // '13F 클론 + 방어·급락' 모드 — 주식 70% · 금 6% · 대기(SGOV+현금) 24%가 목표다.
+    if (state.tuning.mode === 'THIRTEEN_F') {
+      const valueOf = (filter: (track: string, ticker: string) => boolean) =>
+        state.book.positions
+          .filter((p) => filter(p.track, p.ticker))
+          .reduce((s, p) => s + p.shares * (prices[p.ticker] ?? p.entryPrice), 0);
+      const stockValue = valueOf((track) => track === 'TF_CLONE' || track === 'TF_DIP');
+      const goldValue = valueOf((_track, ticker) => ticker === 'GLD');
+      const standby = valueOf((_track, ticker) => ticker === TF_STANDBY_TICKER);
+      return allocationPlan({
+        nav,
+        stockValue,
+        goldValue,
+        cashValue: state.book.cash + standby,
+        longMaxPct: state.tuning.longMaxPct,
+        stockTargetPct: TF_CLONE_PCT,
+        goldTargetPct: TF_DEFENSE_ALLOC.GLD,
+      });
+    }
     const stockValue = allocation
       .filter((a) => a.track !== 'DEFENSE_PARKING')
       .reduce((s, a) => s + a.value, 0);
@@ -35,7 +55,7 @@ export function AllocationGauge() {
       cashValue: waterfall.cash,
       longMaxPct: state.tuning.longMaxPct,
     });
-  }, [allocation, nav, waterfall, state.tuning.longMaxPct]);
+  }, [allocation, nav, waterfall, prices, state.book.positions, state.book.cash, state.tuning.longMaxPct, state.tuning.mode]);
 
   const drift = largestDrift(buckets, 1);
   const driftLabel = drift

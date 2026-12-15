@@ -99,3 +99,97 @@ export const ANNUAL_RETURNS: AnnualReturn[] = [
 
 /** 같은 기간 S&P 500(^GSPC) 사서 보유 — 수수료 0.25% 반영, 세전. */
 export const SPX_BENCHMARK = { cagrPct: 9.04, mddPct: -55.19, recentCagrPct: 12.7, recentMddPct: -33.72 };
+
+// ===========================================================================
+// '13F 클론 70% + 방어·급락 30%' — 2026-12-15 메인 전략 백테스트
+// ===========================================================================
+//
+// 실행: scratch/tf_backtest.py (2026-12-15, Yahoo 조정 일봉 period1/period2 일봉)
+//   · 기간 2015-01-02 ~ 2026-12-14 (11.9년), 시작 $100,000, 수수료 0.05%/거래, 세금·슬리피지 없음
+//   · 70% 클론(Duquesne 35% · Renaissance 35% 고정 비중) + SGOV 24% + GLD 6%
+//     목표에서 총자산 1% 이상 벌어지면 매도 → 매수 순서로 재조정(앱과 같은 규칙)
+//   · 급락: 종가가 52주 고점 대비 -12% 이하면 대기 자산에서 총자산 8% 매수,
+//     +5% 익절 / -7% 손절 / 10거래일 초과 청산, 동시 3건·종목당 1건
+//   · SGOV 상장 전(2020-06 이전)은 BIL(초단기 국채)을 대기 자산으로 썼다.
+//
+// ■ 반드시 함께 읽어야 하는 한계 — '최신 13F 종목 고정 기준(사후 편향 주의)'
+//   종목·비중은 지금의 최신 공시다. 과거에 이 종목들을 미리 알고 샀다고 가정한 결과라
+//   사후 편향과 생존 편향이 들어간다. 상장 전 구간(NTRA 2015-07, CRWD 2019-06,
+//   PLTR 2020-09)은 그 종목을 보유하지 않고 비중이 대기 자산으로 갔다.
+//   그래서 이 숫자는 성과 근거가 아니라 규칙의 성격을 보는 참고값이고,
+//   앱의 모의계좌($100,000)가 앞으로의 검증을 맡는다.
+
+export interface TfBacktestRun {
+  key: 'tf_full' | 'tf_recent';
+  labelKey: string;
+  start: string;
+  end: string;
+  years: number;
+  cagrPct: number;
+  mddPct: number;
+  spyCagrPct: number;
+  spyMddPct: number;
+  sharpe: number;
+  finalUsd: number;
+}
+
+export const TF_BACKTESTS: TfBacktestRun[] = [
+  {
+    key: 'tf_full',
+    labelKey: 'tf.btFull',
+    start: '2015-01-02',
+    end: '2026-12-14',
+    years: 11.9,
+    cagrPct: 25.46,
+    mddPct: -40.8,
+    spyCagrPct: 12.58,
+    spyMddPct: -33.72,
+    sharpe: 0.99,
+    finalUsd: 1_502_904,
+  },
+  {
+    key: 'tf_recent',
+    labelKey: 'tf.btRecent',
+    start: '2020-06-01',
+    end: '2026-12-14',
+    years: 6.5,
+    cagrPct: 34.79,
+    mddPct: -40.8,
+    spyCagrPct: 15.02,
+    spyMddPct: -24.5,
+    sharpe: 1.2,
+    finalUsd: 1_502_904,
+  },
+];
+
+/** 같은 실행의 연도별 수익률(%) — 12개 막대가 위 25.46% 로 복리된다. */
+export const TF_ANNUAL_RETURNS: AnnualReturn[] = [
+  { year: 2015, pct: -6.5 },
+  { year: 2016, pct: 20.2 },
+  { year: 2017, pct: 10.5 },
+  { year: 2018, pct: 9.5 },
+  { year: 2019, pct: 36.6 },
+  { year: 2020, pct: 77.6 },
+  { year: 2021, pct: 17.5 },
+  { year: 2022, pct: -36.3 },
+  { year: 2023, pct: 57.6 },
+  { year: 2024, pct: 54.5 },
+  { year: 2025, pct: 77.9 },
+  { year: 2026, pct: 40.7 },
+];
+
+/** 급락 매매 통계 — 같은 2015~2026 실행. */
+export const TF_DIP_STATS = {
+  trades: 1_409,
+  winRatePct: 57.6,
+  takeProfit: 655,
+  stopLoss: 398,
+  timeExit: 356,
+} as const;
+
+/**
+ * 비교값 — 같은 계좌에서 급락 규칙만 끄고 대기 자산(SGOV/GLD 30%)을 그대로 둔 실행.
+ * 급락 매매가 수익률은 올렸지만(+25.46% ↔ +23.59%) 낙폭도 키웠다(-33.30% → -40.80%).
+ * 카드에 둘 다 적는다 — 좋게만 보이지 않게 하기 위해서다.
+ */
+export const TF_STATIC_ONLY = { cagrPct: 23.59, mddPct: -33.3, sharpe: 1.04 } as const;

@@ -6,6 +6,7 @@
  * 정적 스냅샷이다. 오프라인일 때만 fallbackPrice/fallbackRs 로 화면을 채운다.
  */
 import type { AssetClass } from '../engine/tripleEngine';
+import { TF_BY_TICKER } from './thirteenF';
 
 export interface UniverseSeed {
   ticker: string;
@@ -348,9 +349,13 @@ export const UNIVERSE: UniverseSeed[] = [
   },
 ];
 
-export const BY_TICKER: Record<string, UniverseSeed> = Object.fromEntries(
-  UNIVERSE.map((u) => [u.ticker, u]),
-);
+// '13F 클론 + 방어·급락' 모드 종목(NTRA·STX·AMZN·TEVA·MU·GOOGL·CRWD·SGOV)도 시세 폴백과
+// 종목 시트를 쓰도록 티커 표에만 더한다. `UNIVERSE` 는 그대로다 — 3중 엔진의 스캔·섹터
+// 순환매·백테스트가 바뀌지 않게 하기 위해서다(UNIVERSE 쪽 값이 있으면 그것을 쓴다).
+export const BY_TICKER: Record<string, UniverseSeed> = {
+  ...TF_BY_TICKER,
+  ...Object.fromEntries(UNIVERSE.map((u) => [u.ticker, u])),
+};
 
 export const SECTOR_LABEL_KEY: Record<string, string> = {
   SEMICONDUCTOR: 'sector.SEMICONDUCTOR',

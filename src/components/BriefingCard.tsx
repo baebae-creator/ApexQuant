@@ -24,9 +24,10 @@ const TONE: Record<BriefingTone, { fg: string; bg: string; pill: PillTone }> = {
  * 스캔을 돌리기 전에도 라이브 시세로 주도 섹터를 계산해 문장을 채운다.
  */
 export function BriefingCard() {
-  const { state, market, regime, btcRule } = useStore();
+  const { state, market, regime, btcRule, mode } = useStore();
   const { t } = useI18n();
   const year = new Date().getFullYear();
+  const triple = mode === 'TRIPLE';
 
   const live = useMemo(() => {
     if (!market) return null;
@@ -52,7 +53,9 @@ export function BriefingCard() {
   });
   const tone = TONE[brief.tone];
   const leaderLabel = leader ? t(SECTOR_LABEL_KEY[leader] ?? leader) : t('briefing.noLeader');
-  const line = t(brief.lineKey, { ...brief.params, btc: t(`briefing.btc.${btcRule}`), leader: leaderLabel });
+  // 13F 메인 모드에는 5x·BTC 문장이 맞지 않는다 — 같은 어조로 13F/대기 관점 문장을 쓴다.
+  const lineKey = triple ? brief.lineKey : `briefing.tf.${brief.tone}`;
+  const line = t(lineKey, { ...brief.params, btc: t(`briefing.btc.${btcRule}`), leader: leaderLabel });
 
   return (
     <Card pad={15} style={{ marginBottom: 10 }}>
@@ -80,10 +83,14 @@ export function BriefingCard() {
           icon="target"
         />
         <Pill
-          label={t('briefing.btcChip', { year, btc: t(`btc.${btcRule}`) })}
-          tone={btcRule === 'HOLD' ? 'green' : 'red'}
+          label={
+            triple
+              ? t('briefing.btcChip', { year, btc: t(`btc.${btcRule}`) })
+              : t('briefing.tfChip')
+          }
+          tone={triple && btcRule !== 'HOLD' ? 'red' : 'green'}
           size="xs"
-          icon="bitcoin"
+          icon={triple ? 'bitcoin' : 'layers'}
         />
       </View>
 

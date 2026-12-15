@@ -14,6 +14,7 @@ import { Icon } from '../components/Icon';
 import { AnnualBars, SectorBars } from '../components/Charts';
 import { StrategyRules } from '../components/StrategyRules';
 import { SelectionCriteria } from '../components/SelectionCriteria';
+import { ThirteenFCard, ThirteenFBacktestNote } from '../components/ThirteenFCard';
 
 type ScenarioKind = 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc';
 const SCENARIOS: ScenarioKind[] = ['pandemic', 'long', 'bounce', 'overheat', 'btc'];
@@ -39,8 +40,10 @@ export function EngineScreen() {
     btcRow,
     btcRule,
     openDetail,
+    mode,
   } = useStore();
   const { t, lang } = useI18n();
+  const triple = mode === 'TRIPLE';
   const insets = useSafeInsets();
   const [scenarioKind, setScenarioKind] = useState<ScenarioKind>('pandemic');
   const [result, setResult] = useState<{ kind: ScenarioKind; events: EngineEvent[]; nav: number; cash: number; summary: string[] } | null>(null);
@@ -117,11 +120,16 @@ export function EngineScreen() {
         </View>
       ) : null}
 
-      {/* 전략 & 규칙 — 프리셋 3종 + 커스텀 규칙 */}
+      {/* 전략 & 규칙 — 모드 선택 + (트리플 모드에서) 프리셋 3종·커스텀 규칙 */}
       <View style={{ marginTop: 14 }}>
         <StrategyRules />
       </View>
 
+      {/* 13F 클론 + 방어·급락 — 그 모드를 고른 동안만 */}
+      <ThirteenFCard />
+
+      {triple ? (
+        <>
       {/* 엄격 선정 기준 4줄 — 1위 후보를 실제 숫자로 검사 */}
       <SelectionCriteria />
 
@@ -194,6 +202,9 @@ export function EngineScreen() {
           ))}
         </View>
       </Card>
+
+        </>
+      ) : null}
 
       {/* 시그널 */}
       <View style={{ marginTop: 18 }}>
@@ -289,6 +300,8 @@ export function EngineScreen() {
         </View>
       </Card>
 
+      {triple ? (
+        <>
       {/* 섹터 리더십 */}
       <View style={{ marginTop: 18 }}>
         <SectionTitle label={t('engine.sectorLeadership').toUpperCase()} />
@@ -509,6 +522,10 @@ export function EngineScreen() {
       <View style={{ marginTop: 14 }}>
         <InfoNote icon="flask" body={`${t('engine.vaccineWindow')} · ${t('engine.yearsSince', { n: yearsSinceLastPandemic().toFixed(1) })} · ${t('engine.vaccinePoolBody')}`} />
       </View>
+        </>
+      ) : (
+        <ThirteenFBacktestNote />
+      )}
     </ScrollView>
   );
 }
