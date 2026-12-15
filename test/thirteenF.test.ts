@@ -221,7 +221,7 @@ test('13F 재조정: 1%p(=$1,000) 미만 드리프트는 건드리지 않는다'
 // ---------------------------------------------------------------------------
 // 급락 규칙
 // ---------------------------------------------------------------------------
-test('급락 진입: 52주 고점 대비 −12.1% 종가면 8% 매수, −11.9%면 대기', () => {
+test('급락 진입: 종가 기준 52주 고점 대비 −12.1%면 8% 매수, −11.9%면 대기', () => {
   const base = {
     cash: 0,
     positions: [position('DEFENSE_PARKING', 'SGOV', 240, 100), position('DEFENSE_PARKING', 'GLD', 60, 100)],
@@ -250,6 +250,30 @@ test('급락 진입: 52주 고점 대비 −12.1% 종가면 8% 매수, −11.9%�
     now: new Date('2026-12-15T00:00:00Z'),
   });
   assert.equal(shallow.signals.filter((s) => s.action === 'BUY_TF_DIP').length, 0);
+});
+
+test('급락 진입: 장중 고가가 아니라 종가 고점을 기준으로 본다', () => {
+  const base = {
+    cash: 0,
+    positions: [position('DEFENSE_PARKING', 'SGOV', 240, 100), position('DEFENSE_PARKING', 'GLD', 60, 100)],
+  };
+  // 장중 고가(peak1y 120)는 높지만 종가 고점은 100 — 종가 100 이면 낙폭 0% 라 진입하지 않는다.
+  const noDip = planThirteenF({
+    ...base,
+    quotes: { ...flatQuotes(100, 100), NTRA: { price: 100, peak1y: 120, peakClose1y: 100 } },
+    now: new Date('2026-12-15T00:00:00Z'),
+  });
+  assert.equal(noDip.signals.filter((s) => s.action === 'BUY_TF_DIP').length, 0);
+
+  // 종가 고점 100 대비 87.9 는 −12.1% — 장중 고가(120)를 써도 결과는 같지만 기준은 종가다.
+  const deep = planThirteenF({
+    ...base,
+    quotes: { ...flatQuotes(100, 100), NTRA: { price: 87.9, peak1y: 120, peakClose1y: 100 } },
+    now: new Date('2026-12-15T00:00:00Z'),
+  });
+  const buy = deep.signals.find((s) => s.action === 'BUY_TF_DIP');
+  assert.ok(buy);
+  assert.equal(buy?.reasonParams?.peak, 100);
 });
 
 test('급락 진입: 대기 자금(SGOV)이 없으면 매수 시그널이 나가지 않는다', () => {

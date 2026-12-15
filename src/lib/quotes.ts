@@ -23,6 +23,8 @@ export interface Quote {
   ma200: number;
   rsi14: number;
   peak1y: number;
+  /** 52주 **종가** 고점 — 급락 판정(종가 기준 −12%)은 이 값을 쓴다(peak1y 는 장중 고가 기준). */
+  peakClose1y: number;
   recentLow: number;
   prevHigh: number;
   ret1m: number;
@@ -134,7 +136,20 @@ export function computeIndicators(
   highs: number[],
   lows: number[],
   price: number,
-): Pick<Quote, 'ma20' | 'ma200' | 'rsi14' | 'peak1y' | 'recentLow' | 'prevHigh' | 'ret1m' | 'ret3m' | 'ret6m' | 'ret12m'> {
+): Pick<
+  Quote,
+  | 'ma20'
+  | 'ma200'
+  | 'rsi14'
+  | 'peak1y'
+  | 'peakClose1y'
+  | 'recentLow'
+  | 'prevHigh'
+  | 'ret1m'
+  | 'ret3m'
+  | 'ret6m'
+  | 'ret12m'
+> {
   const last = (arr: number[], n: number) => arr.slice(Math.max(0, arr.length - n));
   const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
 
@@ -154,6 +169,8 @@ export function computeIndicators(
   const rsi14 = loss === 0 ? 100 : 100 - 100 / (1 + rs);
 
   const peak1y = Math.max(...last(highs, 252), price);
+  // 종가 기준 52주 고점 — '종가가 고점 대비 −12%' 판정에 쓴다(장중 고가가 아니라 종가).
+  const peakClose1y = last(closes, 252).reduce((m, c) => (c > m ? c : m), 0);
   // 직전 저점은 '오늘 봉을 제외한' 10일 최저가다. 오늘 가격을 넣으면 저점 이탈이 항상 참이 된다.
   const lowsBeforeToday = lows.slice(0, -1);
   const recentLow = lowsBeforeToday.length
@@ -172,6 +189,7 @@ export function computeIndicators(
     ma200,
     rsi14,
     peak1y,
+    peakClose1y: peakClose1y > 0 ? peakClose1y : peak1y,
     recentLow,
     prevHigh,
     ret1m: ret(21),

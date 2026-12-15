@@ -177,16 +177,20 @@ $ npx tsc --noEmit
 (no output, exit 0)
 
 $ npm test
-# tests 182
-# pass 182
+# tests 183
+# pass 183
 # fail 0
 ```
 
-- `test/thirteenF.test.ts` (19): weight table (sleeves 35/35, inner 100, targets 8.75% … 24% / 6%,
+- The dip trigger is **close-based**: `Quote.peakClose1y` (52-week closing high) is compared with
+  today's close, matching the wording "−12% on a closing basis" and the backtest (which used daily
+  closes). `peak1y` (intraday high) is still used for the triple engine's 52-week high display.
+
+- `test/thirteenF.test.ts` (20): weight table (sleeves 35/35, inner 100, targets 8.75% … 24% / 6%,
   sum 1.0), first build of $100,000 into 12 targets, 1%-band rebalance (sell → buy), drift below the
   band ignored, dip entry at −12.1% but not −11.9%, 8%-of-NAV sizing, no dip without standby,
   +5% / −7% / 10-day exits, one position per ticker & max 3 concurrent, SGOV funding, $50 minimum,
   partial/full sells, same-ticker merge, `tfNav` isolation, dip open does not sell the clone book,
-  backtest-card numbers and annual-bar compounding.
+  close-based vs intraday-high dip basis, backtest-card numbers and annual-bar compounding.
 - Existing 163 tests unchanged and passing (triple engine, presets, BTC cycle, Buffett exits,
   position merge, broker contracts, allocation, briefing).

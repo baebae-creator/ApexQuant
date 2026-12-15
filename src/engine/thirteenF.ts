@@ -60,8 +60,10 @@ export type TfAction =
 
 export interface TfQuoteView {
   price: number;
-  /** 52주 고점 — 급락 낙폭 계산용. */
+  /** 52주 고점(장중 고가 기준) — peakClose1y 가 없을 때만 쓴다. */
   peak1y?: number;
+  /** 52주 종가 고점 — 급락 판정은 이 값(종가 기준)을 쓴다. */
+  peakClose1y?: number;
 }
 
 export interface TfSignal {
@@ -383,8 +385,11 @@ export function planThirteenF(input: TfPlanInput): TfPlanResult {
       if (slots <= 0) break;
       if (openDipTickers.has(ticker)) continue;
       const q = input.quotes[ticker];
-      if (!q || !(Number(q.price) > 0) || !(Number(q.peak1y) > 0)) continue;
-      const drawdown = q.price / Number(q.peak1y) - 1;
+      if (!q || !(Number(q.price) > 0)) continue;
+      // 종가 기준 낙폭 — 52주 종가 고점을 우선 쓰고, 없으면 고점(고가 기준)으로 대신한다.
+      const peak = Number(q.peakClose1y ?? q.peak1y);
+      if (!(peak > 0)) continue;
+      const drawdown = q.price / peak - 1;
       if (drawdown > TF_DIP_RULES.entryDrawdownPct) continue;
       const amount = Math.min(nav * TF_DIP_RULES.perEntryPct, standbyValue());
       if (!(amount >= MIN_ORDER_USD)) continue;
@@ -397,7 +402,7 @@ export function planThirteenF(input: TfPlanInput): TfPlanResult {
         reasonCode: 'TF_DIP_ENTRY',
         reasonParams: {
           drawdownPct: round2(drawdown * 100),
-          peak: round2(Number(q.peak1y)),
+          peak: round2(peak),
           maxHoldDays: TF_DIP_RULES.maxHoldDays,
         },
       });

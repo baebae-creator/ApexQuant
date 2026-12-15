@@ -23,6 +23,7 @@ function quote(symbol: string, price: number, changePct: number, ret3m: number):
     ma200: price,
     rsi14: 50,
     peak1y: price,
+    peakClose1y: price,
     recentLow: price,
     prevHigh: price,
     ret1m: 0,

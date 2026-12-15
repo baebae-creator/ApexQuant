@@ -732,7 +732,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const priceMap = pricesOf(m);
           const quotes: Record<string, TfQuoteView | undefined> = {};
           for (const [ticker, q] of Object.entries(m.quotes)) {
-            if (q && q.price > 0) quotes[ticker] = { price: q.price, peak1y: q.peak1y };
+            if (q && q.price > 0) quotes[ticker] = { price: q.price, peak1y: q.peak1y, peakClose1y: q.peakClose1y };
           }
           const plan = planThirteenF({
             cash: prev.book.cash,
