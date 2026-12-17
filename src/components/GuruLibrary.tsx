@@ -266,10 +266,6 @@ function GuruRow({
                 {run.sharpe.toFixed(2)}
               </Text>
             </View>
-            <View style={{ flex: 1 }} />
-            <Text style={[T.meta, { fontSize: 8, color: C.textFaint }]} numberOfLines={1}>
-              {t('guru.btYears', { n: Math.round(run.years) })}
-            </Text>
           </>
         ) : (
           <>
@@ -731,7 +727,8 @@ const styles = StyleSheet.create({
   btStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: 7,
     paddingVertical: 5,
     paddingHorizontal: 8,

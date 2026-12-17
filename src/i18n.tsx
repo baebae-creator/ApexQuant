@@ -774,7 +774,7 @@ const EN: Dict = {
   'guru.overlapNone': 'none',
   'guru.clear': 'Clear',
   'guru.cleanBook': 'This book still holds positions from another mode. Reset the paper account in Settings for clean target weights.',
-  'guru.applyNote': 'Following a guru rebalances the paper account to its top {n} names at your allocation weight. No real orders are sent unless a broker is connected.',
+  'guru.applyNote': 'Following a guru rebalances the paper account to its top {n} names at your allocation weight. No real orders are sent unless a broker is connected. BT (CAGR · MDD · Sharpe) is the 2015–2026 clone backtest of that book with look-ahead bias.',
   'guru.lookaheadPill': 'LOOK-AHEAD BIAS',
 
   // ── 구루픽 수준 확장 (2026-12-17): 종류·전체 포트폴리오·사진 ───────────────
@@ -1535,7 +1535,7 @@ const KO: Dict = {
   'guru.overlapNone': '없음',
   'guru.clear': '비우기',
   'guru.cleanBook': '다른 모드의 포지션이 남아 있습니다. 목표 비중을 정확히 맞추려면 설정에서 모의계좌를 초기화하세요.',
-  'guru.applyNote': '구루를 따라가면 $100,000 모의계좌가 재조정됩니다. 증권사를 연결하지 않으면 실제 주문은 나가지 않습니다.',
+  'guru.applyNote': '구루를 따라가면 $100,000 모의계좌가 재조정됩니다. 증권사를 연결하지 않으면 실제 주문은 나가지 않습니다. 카드의 BT(CAGR·MDD·샤프)는 그 북을 2015~2026년에 그대로 돌린 클론 백테스트입니다(사후 편향).',
   'guru.lookaheadPill': '사후 편향',
 
   'signal.guruClone': '{ticker} 매수 (구루 클론)',
