@@ -1,0 +1,80 @@
+name: guru-sync
+
+# 구루별 전략 모드 데이터 갱신 (SEC EDGAR 무료 API)
+#  · scripts/sec/guru_sync.py       → src/data/gurus.generated.json          (13F-HR · SC 13D · Form 4)
+#  · scripts/backtest/guru_clones.py → src/data/guruBacktests.generated.json (Yahoo 일봉 재현 백테스트)
+#  · 데이터가 바뀌었고 tsc·테스트가 통과할 때만 커밋한다. 실패한 동기화는 조용히 넘기지 않는다.
+#  · 수동 실행: Actions → guru-sync → Run workflow
+
+permissions:
+  contents: write
+
+on:
+  schedule:
+    # 매주 화요일 07:00 KST (월요일 22:00 UTC) — 13F 는 분기 공시라 주 1회면 충분하다.
+    - cron: "0 22 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: guru-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install python deps
+        run: pip install --no-cache-dir pandas numpy
+
+      - name: Sync SEC EDGAR guru data
+        env:
+          # SEC 는 연락처가 담긴 User-Agent 를 요구한다. 없으면 저장소 공용 연락처로 내려간다.
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python3 scripts/sec/guru_sync.py
+
+      - name: Rebuild clone backtests
+        run: python3 scripts/backtest/guru_clones.py
+
+      - name: Show diff summary
+        run: |
+          git diff --stat || true
+          python3 - <<'PY'
+          import json
+          d = json.load(open('src/data/gurus.generated.json'))
+          have = sum(1 for g in d['gurus'].values() if g.get('holdings'))
+          print(f"gurus with holdings: {have}/{len(d['gurus'])} · warnings: {len(d['warnings'])}")
+          for w in d['warnings'][:10]:
+              print(' -', w)
+          PY
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Unit tests (generated data included)
+        run: npm test
+
+      - name: Commit refreshed data
+        run: |
+          if git diff --quiet -- src/data/gurus.generated.json src/data/guruBacktests.generated.json; then
+            echo "no data change"
+            exit 0
+          fi
+          git config user.name "apexquant-bot"
+          git config user.email "baebae-creator@users.noreply.github.com"
+          git add src/data/gurus.generated.json src/data/guruBacktests.generated.json
+          git commit -m "구루 모드 데이터 갱신 (SEC EDGAR · $(date -u +%Y-%m-%d))"
+          git push
