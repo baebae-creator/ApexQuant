@@ -11,8 +11,8 @@ permissions:
 
 on:
   schedule:
-    # 매주 화요일 07:00 KST (월요일 22:00 UTC) — 13F 는 분기 공시라 주 1회면 충분하다.
-    - cron: "0 22 * * 1"
+    # 매일 07:00 KST (22:00 UTC) — 13F·13D·Form 4 새 공시를 아침마다 반영한다.
+    - cron: "0 22 * * *"
   workflow_dispatch:
 
 concurrency:
