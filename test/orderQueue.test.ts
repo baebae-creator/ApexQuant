@@ -83,3 +83,27 @@ test('큐: 3번째 주문의 위치 표시(주문 확인 3 / 14)', () => {
   assert.equal(queuePosition(q, third.id), 3);
   assert.equal(queuePosition(q, q[0].id), 1);
 });
+
+test('스캔 병합: 확인 대기(queued) 시그널도 pending 으로 남는다', async () => {
+  const { mergeScanSignals } = await import('../src/lib/orderQueue');
+  type Row = { id: string; key: string };
+  const executed: Row[] = [{ id: 'a', key: 'k-a' }];
+  const queued: Row = { id: 'b', key: 'k-b' };
+  const fresh: Row[] = [{ id: 'a2', key: 'k-a' }, queued, { id: 'c', key: 'k-c' }];
+  const merged = mergeScanSignals(executed, fresh, []);
+  // 이미 실행된 키(k-a)는 다시 넣지 않는다.
+  assert.equal(merged.filter((s) => s.key === 'k-a').length, 1);
+  // 확인 대기(b)와 남은 신호(c)는 남는다 — b 가 빠지면 확인 후 모의 계좌에 반영할 신호가 없다.
+  assert.ok(merged.some((s) => s.id === 'b'));
+  assert.ok(merged.some((s) => s.id === 'c'));
+});
+
+test('스캔 병합: 같은 id 는 한 번만, limit 을 넘지 않는다', async () => {
+  const { mergeScanSignals } = await import('../src/lib/orderQueue');
+  type Row = { id: string; key: string };
+  const dup: Row = { id: 'x', key: 'k-x' };
+  const merged = mergeScanSignals<Row>([], [dup], [dup]);
+  assert.equal(merged.length, 1);
+  const many = Array.from({ length: 100 }, (_, i) => ({ id: `i${i}`, key: `k${i}` }));
+  assert.equal(mergeScanSignals([], many, []).length, 80);
+});

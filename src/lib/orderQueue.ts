@@ -106,6 +106,27 @@ export function queueSummary(queue: PendingOrder[]): QueueSummary {
   return { count: queue.length, notional: Math.round(notional * 100) / 100, buys, sells };
 }
 
+/**
+ * 스캔 결과를 저장할 시그널 목록으로 합친다.
+ *
+ * · 실행된 시그널은 'executed' 그대로 남는다.
+ * · **확인 대기로 넘긴 시그널은 반드시 pending 으로 남긴다** — 시트에서 '보내기'를 누르면 그 시그널로
+ *   모의 계좌에 반영해야 하고, '건너뛰기'면 다시 집행할 수 있어야 한다.
+ *   (2026-12-17: 이 목록에서 빼 두면 주문은 증권사로 가는데 모의 계좌에는 영영 반영되지 않는다.)
+ * · 같은 키(같은 날 같은 행동)의 중복과 같은 id 는 하나만 남긴다.
+ */
+export function mergeScanSignals<T extends { id: string; key: string }>(
+  executed: T[],
+  fresh: T[],
+  carried: T[],
+  limit = 80,
+): T[] {
+  const executedKeys = new Set(executed.map((e) => e.key));
+  return [...executed, ...fresh.filter((f) => !executedKeys.has(f.key)), ...carried]
+    .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+    .slice(0, limit);
+}
+
 /** `주문 확인 3 / 14` — 큐 전체에서 지금 몇 번째인가(1부터). 큐가 비면 0. */
 export function queuePosition(queue: PendingOrder[], id?: string): number {
   if (!queue.length) return 0;

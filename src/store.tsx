@@ -89,6 +89,7 @@ import {
   enqueueOrder,
   isQueued,
   makePendingOrder,
+  mergeScanSignals,
   queueHead,
   queueSummary,
   removeFromQueue,
@@ -849,11 +850,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? { ...s, status: 'dismissed' as const }
             : s,
         );
-        // 확인 대기로 넘긴 주문은 시그널을 pending 으로 남긴다(시트에서 건너뛰면 다시 집행할 수 있다).
-        const queuedIds = new Set(queuedNow.map((q) => q.signalId));
-        const mergedSignals = [...executedNow, ...fresh.filter((f) => !executedNow.some((e) => e.key === f.key) && !queuedIds.has(f.id)), ...carried]
-          .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
-          .slice(0, 80);
+        // 확인 대기로 넘긴 주문은 시그널을 pending 으로 남긴다 — 시트에서 보내면 그 신호로 모의 계좌에 반영하고,
+        // 건너뛰면 pending 이라 다시 집행할 수 있다.
+        const mergedSignals = mergeScanSignals(executedNow, fresh, carried);
 
         const info: ScanInfo = {
           at: now.getTime(),
