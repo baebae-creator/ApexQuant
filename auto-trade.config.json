@@ -1,6 +1,6 @@
 {
   "_note": "무인 자동매매(.github/workflows/auto-trade.yml)가 따라갈 구루·투자 비중·리스크 가드. 앱 설정의 '설정 JSON 내보내기'로 같은 모양을 만들 수 있다. GURU_ID/ALLOC_PCT/STOP_LOSS_PCT/MDD_PCT Secret 이 있으면 그쪽이 우선한다. TRADE_MODE 기본은 DRY_RUN 이다.",
-  "guruId": "buffett",
+  "guruId": "druckenmiller",
   "allocationPct": 100,
   "risk": {
     "stopLoss": { "enabled": true, "pct": 15 },
