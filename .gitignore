@@ -25,3 +25,7 @@ tool-results/
 # 백테스트 데이터·결과(Actions 에서 생성)
 backtest-data/
 backtest-results/
+
+# SEC·가격 수집 캐시(로컬 전용 — 생성된 JSON 은 커밋한다)
+scripts/sec/.cache/
+scripts/backtest/.cache/

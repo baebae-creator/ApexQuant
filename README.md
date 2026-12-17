@@ -206,6 +206,42 @@ live expectation is 15–25% a year. Past performance does not predict future re
 
 ---
 
+### Guru strategy modes (2026-12-17)
+
+`Guru strategy modes (21)` follows a real manager's SEC book at a tap:
+
+- **19 managers** parsed from 13F-HR information tables — Buffett, Klarman, Marks, Li Lu,
+  Druckenmiller, Soros, Tudor, Dalio, Simons (Renaissance), AQR, Citadel, Ackman, Icahn, Third Point,
+  Cathie Wood, Burry (Scion), Tepper, TCI, Tiger Global — plus two rule books:
+  **guru consensus** (names held by three or more gurus at once, equal weight top 10) and
+  **insider Form 4** (open-market purchases, code P, of eight founders/CEOs within 730 days).
+- Each card shows the filing date, the real 13F weights and **book coverage** — the share of the
+  manager's assets the shown top names represent (Renaissance top 10 ≈ 12%, Li Lu ≈ 100%). The clone
+  renormalizes those names to 100%, and the card says so when that makes it more concentrated than
+  the fund. 13Fs older than six months are flagged.
+- **Defense sleeve**: pure 100% follow, park 20% or 30% (SGOV 80 / GLD 20 inside the sleeve).
+- **Library**: category chips (value / macro / quant / activist / growth / insider / consensus),
+  search over guru, fund, ticker and issuer, three sorts, 2–3 guru compare (filing date, position
+  count, coverage, clone CAGR/MDD, overlapping tickers), expandable holdings table with 13F values,
+  SC 13D event for activists, and the manager's reported fund return with its period and basis.
+- **Clone backtest** per book (2015-01-02 → today, monthly rebalance, 0.05% cost) shown next to the
+  look-ahead warning: the run uses today's filings, so it is a read on how the rules behave, not an
+  expected return. The $100,000 paper account is the forward test.
+- **Engine** (`src/engine/guruClone.ts`): targets = renormalized holdings × (1 − defense%), rebalance
+  when a target drifts 1% of NAV (sells first, buys after), fund buys from the defense sleeve, and
+  sell the previous guru's names on a switch (`GURU_SWITCH_EXIT`). Nothing is sent to a broker unless
+  one is connected.
+
+Data pipeline (SEC EDGAR only, no paid feed):
+
+- `scripts/sec/guru_sync.py` → `src/data/gurus.generated.json` — submissions API + 13F information
+  tables, CUSIP→ticker via OpenFIGI (with a committed fallback map), SC 13D cover pages, Form 4 XML.
+  A missing mapping is recorded as a warning, never filled with a guessed ticker.
+- `scripts/backtest/guru_clones.py` → `src/data/guruBacktests.generated.json` — Yahoo adjusted daily
+  prices for every clone book (pure and 30% parked).
+- `.github/workflows/guru-sync.yml` — weekly (Tue 07:00 KST) and manual: regenerate both files, run
+  `npx tsc --noEmit` and `npm test`, and commit only when the data changed and the tests pass.
+
 ## Development
 
 ```bash
@@ -282,6 +318,13 @@ No signing keystore, API key or secret is committed (`.gitignore` covers `*.jks`
 ---
 
 ## 한국어 요약
+
+2026-12-17 추가 — **구루별 전략 모드(21)**: 버핏·클라만·막스·리루·드러켄밀러·소로스·튜더·달리오·사이먼스·
+AQR·시타델·애크먼·아이칸·서드포인트·캐시우드·버리·테퍼·TCI·타이거글로벌 19명의 최신 13F 북과
+**구루 컨센서스**(3명 이상 겹친 상위 10), **내부자 Form 4**(창업자·CEO 장내 매수)를 탭 한 번으로 따라갑니다.
+방어 슬리브는 순수 100% / 20% / 30%(SGOV 80·GLD 20) 중에서 고르고, 카드에 13F 기준일·원래 비중
+(coverage)·클론 백테스트(사후 편향 고지)를 함께 띄웁니다. 데이터는 SEC EDGAR만 쓰고
+(`scripts/sec/guru_sync.py` → `src/data/gurus.generated.json`), `guru-sync` 워크플로가 주 1회 갱신합니다.
 
 ApexQuant는 용따 님의 `GuruPickTripleEngine`을 그대로 옮긴 **본인 운용형 퀀트 자동화·모의투자 앱**입니다.
 $100,000 모의 계좌로 시작하고, Alpaca/한국투자증권 API 키를 직접 넣어 연결하면 엔진 시그널을

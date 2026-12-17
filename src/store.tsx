@@ -70,6 +70,24 @@ import {
 } from './engine/thirteenF';
 import { TF_TICKERS } from './data/thirteenF';
 import {
+  DEFAULT_GURU_DEFENSE,
+  DEFAULT_GURU_ID,
+  GURU_DEFENSE_CHOICES,
+  GURU_IDS,
+  guruById,
+  guruTargets,
+  guruTickers,
+  type GuruProfile,
+} from './data/gurus';
+import {
+  applyGuruSignal,
+  guruNav,
+  isGuruTrack,
+  planGuruClone,
+  type GuruQuoteView,
+  type GuruSignal,
+} from './engine/guruClone';
+import {
   buildRecords,
   buildSnapshots,
   dayKey,
@@ -93,8 +111,12 @@ export type Tab = 'home' | 'engine' | 'broker' | 'settings';
 export type ProReason = 'general' | 'broker' | 'signals';
 
 export interface StrategyTuning extends RuleSet {
-  /** 전략 모드 — 트리플 엔진(기본) / 13F 클론 + 방어·급락. */
+  /** 전략 모드 — 13F 클론(기본) / 트리플 엔진 / 구루별 전략. */
   mode: StrategyMode;
+  /** GURU 모드에서 따라가는 구루 id (src/data/gurus.ts). */
+  guruId: string;
+  /** GURU 모드의 방어 슬리브 비중(0/20/30%) — SGOV 80 + GLD 20 비율. */
+  guruDefensePct: number;
   bounceMaxPct: number;
   vaccineMaxPct: number;
   mmfRate: number;
@@ -202,6 +224,8 @@ const defaultTuning: StrategyTuning = {
   // 2026-12-15 사용자 결정 — 기본(메인) 전략은 '13F 클론 70% + 방어·급락 30%'.
   // 3중 엔진은 모드 선택에서 고르는 보조 프리셋으로 남긴다.
   mode: DEFAULT_MODE,
+  guruId: DEFAULT_GURU_ID,
+  guruDefensePct: DEFAULT_GURU_DEFENSE,
   bounceMaxPct: 0.15,
   vaccineMaxPct: 0.15,
   mmfRate: 0.035,
@@ -220,8 +244,14 @@ function sanitizeTuning(raw: Partial<StrategyTuning> | undefined): StrategyTunin
       : base.executionMode;
   return {
     // 저장값에 모드가 없거나(업데이트 직후) 알 수 없는 값이면 새 기본 전략으로 간다.
-    // 명시적으로 'TRIPLE' 을 고른 사용자만 3중 엔진으로 돌아간다.
-    mode: raw.mode === 'TRIPLE' ? 'TRIPLE' : DEFAULT_MODE,
+    // 명시적으로 'TRIPLE'·'GURU' 를 고른 사용자만 그 모드로 돌아간다.
+    mode: raw.mode === 'TRIPLE' || raw.mode === 'GURU' ? raw.mode : DEFAULT_MODE,
+    guruId: typeof raw.guruId === 'string' && GURU_IDS.includes(raw.guruId) ? raw.guruId : DEFAULT_GURU_ID,
+    guruDefensePct: GURU_DEFENSE_CHOICES.includes(
+      num(raw.guruDefensePct, DEFAULT_GURU_DEFENSE) as (typeof GURU_DEFENSE_CHOICES)[number],
+    )
+      ? num(raw.guruDefensePct, DEFAULT_GURU_DEFENSE)
+      : DEFAULT_GURU_DEFENSE,
     longMaxPct: clampPct(num(raw.longMaxPct, base.longMaxPct), 0.1, 0.9),
     bounceMaxPct: clampPct(num(raw.bounceMaxPct, base.bounceMaxPct), 0.05, 0.4),
     vaccineMaxPct: clampPct(num(raw.vaccineMaxPct, base.vaccineMaxPct), 0.05, 0.4),
@@ -376,9 +406,16 @@ interface StoreValue {
   setPro: (v: boolean) => void;
   setTuning: (patch: Partial<StrategyTuning>) => void;
   applyPreset: (id: PresetId) => void;
-  /** 전략 모드 전환 — 트리플 엔진 ↔ 13F 클론 + 방어·급락. */
+  /** 전략 모드 전환 — 트리플 엔진 ↔ 13F 클론 + 방어·급락 ↔ 구루별 전략. */
   setMode: (mode: StrategyMode) => void;
   mode: StrategyMode;
+  /** GURU 모드에서 따라갈 구루 선택 — 고르면 모드도 GURU 로 바뀐다. */
+  setGuru: (id: string) => void;
+  /** GURU 모드 방어 슬리브 비중(0/20/30%). */
+  setGuruDefense: (pct: number) => void;
+  guru: GuruProfile;
+  guruId: string;
+  guruDefensePct: number;
   setExecutionMode: (mode: ExecutionMode) => void;
   setAutoExecute: (v: boolean) => void;
   detailTicker: string | null;
@@ -499,7 +536,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!loaded || market) return;
     setMarketLoading(true);
-    loadMarket(symbolsForMode(stateRef.current.tuning.mode), { onProgress: (done, total) => setMarketProgress({ done, total }) })
+    loadMarket(symbolsForMode(stateRef.current.tuning, stateRef.current.book.positions), { onProgress: (done, total) => setMarketProgress({ done, total }) })
       .then((m) => {
         applyMarket(m);
         setKrwRate(m.usdKrw);
@@ -553,6 +590,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       })),
     [update],
   );
+  /** 구루 선택 — 고르는 순간 그 구루를 따라가는 모드로 바뀐다(모의 계좌는 다음 스캔에서 재조정). */
+  const setGuru = useCallback(
+    (id: string) =>
+      update((p) => ({
+        ...p,
+        tuning: { ...p.tuning, mode: 'GURU', guruId: GURU_IDS.includes(id) ? id : DEFAULT_GURU_ID },
+        scan: null,
+      })),
+    [update],
+  );
+  const setGuruDefense = useCallback(
+    (pct: number) =>
+      update((p) => ({
+        ...p,
+        tuning: {
+          ...p.tuning,
+          guruDefensePct: GURU_DEFENSE_CHOICES.includes(pct as never) ? pct : DEFAULT_GURU_DEFENSE,
+        },
+        scan: null,
+      })),
+    [update],
+  );
   const setExecutionMode = useCallback(
     (executionMode: ExecutionMode) =>
       update((p) => ({
@@ -576,7 +635,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshQuotes = useCallback(async () => {
     setMarketLoading(true);
     try {
-      const m = await loadMarket(symbolsForMode(stateRef.current.tuning.mode), { force: true, onProgress: (done, total) => setMarketProgress({ done, total }) });
+      const m = await loadMarket(symbolsForMode(stateRef.current.tuning, stateRef.current.book.positions), { force: true, onProgress: (done, total) => setMarketProgress({ done, total }) });
       applyMarket(m);
       setKrwRate(m.usdKrw);
     } catch {
@@ -597,7 +656,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (QA_OFFLINE || quoteBusy.current) return;
     quoteBusy.current = true;
     try {
-      const m = await loadMarket(full ? symbolsForMode(stateRef.current.tuning.mode) : WATCHLIST, { force: true, light: !full });
+      const m = await loadMarket(full ? symbolsForMode(stateRef.current.tuning, stateRef.current.book.positions) : WATCHLIST, { force: true, light: !full });
       setKrwRate(m.usdKrw);
       const prev = marketRef.current;
       applyMarket(
@@ -716,12 +775,117 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const current = marketRef.current;
         const m =
           force || !current
-            ? await loadMarket(symbolsForMode(stateRef.current.tuning.mode), { force, onProgress: (done, total) => setMarketProgress({ done, total }) })
+            ? await loadMarket(symbolsForMode(stateRef.current.tuning, stateRef.current.book.positions), { force, onProgress: (done, total) => setMarketProgress({ done, total }) })
             : current;
         applyMarket(m);
         setKrwRate(m.usdKrw);
 
         const prev = stateRef.current;
+
+        // ------------------------------------------------------------------
+        // 구루별 전략 모드 — 고른 구루의 최신 13F 상위 종목 + 방어 슬리브.
+        //   · 목표 비중은 재정규화한 상위 종목 × (1 − 방어%) + SGOV/GLD.
+        //   · 구루를 바꾸면 이전 구루 종목은 planGuruClone 이 GURU_SWITCH_EXIT 로 정리한다.
+        // ------------------------------------------------------------------
+        if (prev.tuning.mode === 'GURU') {
+          const now = new Date();
+          const today = dayKey(now.getTime());
+          const priceMap = pricesOf(m);
+          const quotes: Record<string, GuruQuoteView | undefined> = {};
+          for (const [ticker, q] of Object.entries(m.quotes)) {
+            if (q && q.price > 0) quotes[ticker] = { price: q.price };
+          }
+          const profile = guruById(prev.tuning.guruId);
+          const plan = planGuruClone({
+            cash: prev.book.cash,
+            positions: prev.book.positions,
+            quotes,
+            targets: guruTargets(profile, prev.tuning.guruDefensePct),
+            now,
+          });
+          const todayKeys = new Set(prev.signals.filter((s) => s.day === today).map((s) => s.key));
+          const fresh: SignalItem[] = plan.signals
+            .filter((s) => !todayKeys.has(signalKey({ track: s.track, ticker: s.ticker, action: s.action }, today)))
+            .map((s, i) => toGuruSignalItem(s, today, now.getTime() + i));
+
+          let book = prev.book;
+          const executedNow: SignalItem[] = [];
+          if (prev.autoExecute && fresh.length) {
+            let live = { cash: prev.book.cash, positions: prev.book.positions };
+            const newTrades: TradeRecord[] = [];
+            for (const s of fresh) {
+              const res = applyGuruSignal(live, {
+                side: isBuyEvent(s) ? 'BUY' : 'SELL',
+                track: s.track as 'GURU_CLONE' | 'GURU_DEFENSE',
+                ticker: s.ticker,
+                amount: s.amount ?? 0,
+                price: s.price ?? priceMap[s.ticker] ?? 0,
+                prices: priceMap,
+                at: now.toISOString(),
+              });
+              if (!res.ok || !(res.amount > 0)) continue;
+              live = { cash: res.cash, positions: res.positions };
+              executedNow.push({ ...s, status: 'executed' });
+              newTrades.push({
+                id: `tr_${now.getTime()}_${newTrades.length}`,
+                at: now.getTime(),
+                side: isBuyEvent(s) ? 'BUY' : 'SELL',
+                ticker: s.ticker,
+                track: s.track,
+                amount: res.amount,
+                price: s.price ?? priceMap[s.ticker] ?? 0,
+                action: s.action,
+              });
+            }
+            if (executedNow.length) {
+              const navNow = GuruPickTripleEngine.fromState(configFor(prev), live.cash, live.positions).portfolioValue(priceMap);
+              book = {
+                ...prev.book,
+                cash: live.cash,
+                positions: live.positions,
+                hwm: Math.max(prev.book.hwm, navNow),
+                trades: [...prev.book.trades, ...newTrades].slice(-200),
+                navHistory: appendNav(prev.book.navHistory, navNow),
+              };
+            }
+          }
+
+          const carried = prev.signals.map((s) =>
+            s.status === 'pending' && s.day !== today ? { ...s, status: 'dismissed' as const } : s,
+          );
+          const mergedSignals = [
+            ...executedNow,
+            ...fresh.filter((f) => !executedNow.some((e) => e.key === f.key)),
+            ...carried,
+          ]
+            .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
+            .slice(0, 80);
+
+          const info: ScanInfo = {
+            at: now.getTime(),
+            regime: regimeOf(m),
+            vix: m.vix.price,
+            btcRule: new BitcoinCyclePolicy().getActionForDate(now),
+            leader: null,
+            runnerUp: null,
+            sectorScores: {},
+            candidates: [],
+            vaccinePool: [],
+            offline: m.offline,
+            nav: guruNav({ cash: book.cash, positions: book.positions }, priceMap),
+          };
+
+          update((cur) => ({ ...cur, book, signals: mergedSignals, scan: info }));
+
+          if (executedNow.length) {
+            setToast(
+              prev.lang === 'ko'
+                ? `${executedNow.length}건 집행했습니다`
+                : `${executedNow.length} signal(s) executed`,
+            );
+          }
+          return;
+        }
 
         // ------------------------------------------------------------------
         // '13F 클론 + 방어·급락' 모드 — 기존 3중 엔진 대신 이 엔진만 돌린다.
@@ -1047,6 +1211,51 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const mkt = marketRef.current;
       const prices = pricesOf(mkt);
       const price = signal.price ?? mkt?.quotes[signal.ticker]?.price ?? 0;
+
+      // 구루 모드 시그널 — 방어 슬리브(SGOV)까지 보는 자체 집행기를 쓴다.
+      if (/^(BUY|SELL)_GURU_/.test(signal.action)) {
+        const res = applyGuruSignal(
+          { cash: cur.book.cash, positions: cur.book.positions },
+          {
+            side: isBuyEvent(signal) ? 'BUY' : 'SELL',
+            track: signal.track as 'GURU_CLONE' | 'GURU_DEFENSE',
+            ticker: signal.ticker,
+            amount: signal.amount ?? 0,
+            price,
+            prices,
+            at: new Date().toISOString(),
+          },
+        );
+        if (!res.ok || !(res.amount > 0)) {
+          setToast('signal.notApplied');
+          return;
+        }
+        const guruTrade: TradeRecord = {
+          id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          at: Date.now(),
+          side: isBuyEvent(signal) ? 'BUY' : 'SELL',
+          ticker: signal.ticker,
+          track: signal.track,
+          amount: res.amount,
+          price,
+          action: signal.action,
+        };
+        update((p) => ({
+          ...p,
+          book: {
+            ...p.book,
+            cash: res.cash,
+            positions: res.positions,
+            trades: [...p.book.trades, guruTrade].slice(-200),
+            navHistory: appendNav(
+              p.book.navHistory,
+              GuruPickTripleEngine.fromState(configFor(p), res.cash, res.positions).portfolioValue(prices),
+            ),
+          },
+          signals: p.signals.map((s) => (s.id === id ? { ...s, status: 'executed' } : s)),
+        }));
+        return;
+      }
 
       // '13F 클론 + 방어·급락' 모드 시그널 — SGOV 대기 자금까지 보는 자체 집행기를 쓴다.
       if (/^(BUY|SELL)_TF_/.test(signal.action)) {
@@ -1529,6 +1738,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // 13F 모드의 두 슬리브 — 대기 SGOV/GLD 는 기존 방어 트랙(DEFENSE_PARKING)에 들어간다.
     const tfCloneV = engine.trackValue('TF_CLONE', prices);
     const tfDipV = engine.trackValue('TF_DIP', prices);
+    // 구루 모드의 두 슬리브 — 방어 슬리브(SGOV/GLD)는 별도 트랙으로 보여 준다.
+    const guruCloneV = engine.trackValue('GURU_CLONE', prices);
+    const guruDefenseV = engine.trackValue('GURU_DEFENSE', prices);
     const parkingV = engine.trackValue('DEFENSE_PARKING', prices) + engine.cash;
     const total = Math.max(1, nav);
     return [
@@ -1541,6 +1753,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ? [
             { track: 'TF_CLONE', value: tfCloneV, pct: (tfCloneV / total) * 100 },
             { track: 'TF_DIP', value: tfDipV, pct: (tfDipV / total) * 100 },
+          ]
+        : []),
+      ...(state.tuning.mode === 'GURU'
+        ? [
+            { track: 'GURU_CLONE', value: guruCloneV, pct: (guruCloneV / total) * 100 },
+            { track: 'GURU_DEFENSE', value: guruDefenseV, pct: (guruDefenseV / total) * 100 },
           ]
         : []),
       { track: 'DEFENSE_PARKING', value: parkingV, pct: (parkingV / total) * 100 },
@@ -1615,6 +1833,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     applyPreset,
     setMode,
     mode: state.tuning.mode,
+    setGuru,
+    setGuruDefense,
+    guru: guruById(state.tuning.guruId),
+    guruId: state.tuning.guruId,
+    guruDefensePct: state.tuning.guruDefensePct,
     setExecutionMode,
     setAutoExecute,
     detailTicker,
@@ -1673,9 +1896,16 @@ function clampPct(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-/** 모드별로 받아야 하는 시세 — 13F 모드는 클론 10종목 + SGOV/GLD 를 함께 받는다. */
-function symbolsForMode(mode: StrategyMode): string[] {
-  return mode === 'THIRTEEN_F' ? TF_TICKERS : WATCHLIST;
+/** 모드별로 받아야 하는 시세 — 13F·구루 모드는 그 북의 종목 + SGOV/GLD 를 함께 받는다. */
+function symbolsForMode(tuning: StrategyTuning, positions: Position[]): string[] {
+  if (tuning.mode === 'THIRTEEN_F') return TF_TICKERS;
+  if (tuning.mode === 'GURU') {
+    const tickers = guruTickers(guruById(tuning.guruId), tuning.guruDefensePct);
+    // 구루를 바꾼 직후에도 옛 종목을 팔 수 있도록 보유 종목 시세는 항상 포함한다.
+    const held = positions.filter((p) => isGuruTrack(p.track)).map((p) => p.ticker);
+    return [...new Set([...tickers, 'SGOV', 'GLD', ...held])];
+  }
+  return WATCHLIST;
 }
 
 function round2(v: number): number {
@@ -1719,6 +1949,26 @@ function toSignalItem(e: EngineEvent, day: string, at: number, prices: Record<st
     assetClass: typeof e.assetClass === 'string' ? e.assetClass : 'EQUITY',
     sector: typeof e.sector === 'string' ? e.sector : 'GENERAL',
     stopLow: typeof e.stopLow === 'number' ? e.stopLow : undefined,
+    status: 'pending',
+  };
+}
+
+function toGuruSignalItem(s: GuruSignal, day: string, at: number): SignalItem {
+  return {
+    id: `sig_${at}_${Math.random().toString(36).slice(2, 7)}`,
+    key: signalKey({ track: s.track, ticker: s.ticker, action: s.action }, day),
+    at,
+    day,
+    track: s.track,
+    ticker: s.ticker,
+    action: s.action,
+    amount: s.amount,
+    price: s.price,
+    shares: s.shares,
+    reasonCode: s.reasonCode,
+    reasonParams: s.reasonParams,
+    assetClass: s.assetClass,
+    sector: s.sector,
     status: 'pending',
   };
 }

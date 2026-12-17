@@ -134,6 +134,11 @@ export function signalTitleKey(action: string): string {
   if (action === 'SELL_TF_DIP_TAKE_PROFIT') return 'signal.tfDipTakeProfit';
   if (action === 'SELL_TF_DIP_STOP_LOSS') return 'signal.tfDipStopLoss';
   if (action === 'SELL_TF_DIP_TIME_EXIT') return 'signal.tfDipTimeExit';
+  // 구루별 전략 모드 시그널
+  if (action === 'BUY_GURU_CLONE') return 'signal.guruClone';
+  if (action === 'SELL_GURU_CLONE') return 'signal.guruCloneTrim';
+  if (action === 'BUY_GURU_DEFENSE') return 'signal.guruDefense';
+  if (action === 'SELL_GURU_DEFENSE') return 'signal.guruDefenseTrim';
   return 'signal.buyLong';
 }
 

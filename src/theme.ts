@@ -108,6 +108,8 @@ export const TRACK_COLORS: Record<string, string> = {
   FOREVER_TECH: C.greenBright,
   TF_CLONE: C.blue,
   TF_DIP: C.amberBright,
+  GURU_CLONE: C.blueBright,
+  GURU_DEFENSE: C.gold,
 };
 
 export const TRACK_LABEL_KEY: Record<string, string> = {
@@ -118,6 +120,8 @@ export const TRACK_LABEL_KEY: Record<string, string> = {
   FOREVER_TECH: 'track.foreverTech',
   TF_CLONE: 'track.tfClone',
   TF_DIP: 'track.tfDip',
+  GURU_CLONE: 'track.guruClone',
+  GURU_DEFENSE: 'track.guruDefense',
 };
 
 export const REGIME_COLOR: Record<string, { fg: string; bg: string; line: string }> = {

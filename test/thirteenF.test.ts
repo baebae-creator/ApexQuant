@@ -130,7 +130,9 @@ test('13F 모드: 13F 클론이 기본(메인) 전략이고 트리플 엔진은 
   assert.equal(DEFAULT_MODE, 'THIRTEEN_F');
   assert.equal(STRATEGY_MODES[0].id, 'THIRTEEN_F');
   assert.equal(STRATEGY_MODES[1].id, 'TRIPLE');
-  assert.equal(STRATEGY_MODES.length, 2);
+  // 2026-12-17 구루별 전략 모드가 세 번째로 추가됐다(기본값은 여전히 13F).
+  assert.equal(STRATEGY_MODES[2].id, 'GURU');
+  assert.equal(STRATEGY_MODES.length, 3);
   // 트리플 엔진 프리셋 3종과 그 규칙값은 그대로 남아 있다(보조 프리셋).
   assert.equal(PRESETS.length, 3);
   assert.equal(DEFAULT_RULES.longMaxPct, 0.65);

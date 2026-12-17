@@ -13,6 +13,11 @@ import {
   presetById,
 } from '../engine/presets';
 import { TF_CLONE_PCT, TF_DEFENSE_PCT, TF_SLEEVES, TF_DIP_RULES } from '../data/thirteenF';
+import {
+  GURU_CATEGORIES,
+  GURU_DEFENSE_CHOICES,
+  pickBi,
+} from '../data/gurus';
 import { Card, Divider, Pill, Segmented, Toggle } from './UI';
 import { Icon } from './Icon';
 
@@ -27,12 +32,14 @@ const signed = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
  * 3) 13F 모드: 고정 종목·비중과 급락 규칙을 요약해 보여 준다(상세 카드는 엔진 탭).
  */
 export function StrategyRules() {
-  const { state, setTuning, applyPreset, setMode, mode, setExecutionMode, presetId } = useStore();
-  const { t } = useI18n();
+  const { state, setTuning, applyPreset, setMode, mode, setExecutionMode, presetId, guru, guruDefensePct, setGuruDefense } = useStore();
+  const { t, lang } = useI18n();
   const tuning = state.tuning;
   const triple = mode === 'TRIPLE';
+  const guruMode = mode === 'GURU';
   const custom = presetId === 'custom';
   const badge = custom ? t('rules.custom') : t(presetById(presetId).nameKey);
+  const categoryKey = GURU_CATEGORIES.find((c) => c.key === guru.category)?.labelKey ?? 'guru.catAll';
 
   return (
     <Card pad={15}>
@@ -44,7 +51,7 @@ export function StrategyRules() {
           </Text>
         </View>
         <Pill
-          label={triple ? badge : t('tf.pill')}
+          label={triple ? badge : guruMode ? pickBi(guru.name, lang) : t('tf.pill')}
           tone={triple && custom ? 'amber' : 'green'}
           size="xs"
           icon={triple && custom ? undefined : 'check'}
@@ -85,7 +92,44 @@ export function StrategyRules() {
         })}
       </View>
 
-      {triple ? (
+      {guruMode ? (
+        <>
+          {/* 구루 요약 — 상세 카드·라이브러리는 엔진 탭 */}
+          <Divider style={{ marginVertical: 13 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+            <Icon name="target" size={13} color={C.greenBright} />
+            <Text style={[T.micro, { fontSize: 9.5, flex: 1 }]} numberOfLines={1}>
+              {pickBi(guru.name, lang)}
+            </Text>
+            <Pill label={t(categoryKey)} tone="green" size="xs" />
+          </View>
+          <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 5 }]} numberOfLines={2}>
+            {guru.fund}
+            {guru.reportDate ? ` · ${t('guru.asOf', { date: guru.reportDate })}` : ''}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
+            <Pill label={t('guru.positions', { n: guru.positionCount })} tone="neutral" size="xs" />
+            <Pill label={t('guru.coverage', { pct: guru.coveragePct.toFixed(1) })} tone="neutral" size="xs" />
+            {guru.stale ? <Pill label={t('guru.stale')} tone="amber" size="xs" /> : null}
+          </View>
+          <Text style={[T.meta, { fontSize: 11.5, marginTop: 12, marginBottom: 7 }]}>{t('guru.defense')}</Text>
+          <Segmented
+            options={GURU_DEFENSE_CHOICES.map((v) => ({
+              key: String(v),
+              label: v === 0 ? t('guru.defense0') : v === 20 ? t('guru.defense20') : t('guru.defense30'),
+            }))}
+            value={String(guruDefensePct)}
+            onChange={(k) => setGuruDefense(Number(k))}
+            scroll
+          />
+          <Text style={[T.meta, { fontSize: 9.5, lineHeight: 13.5, marginTop: 7 }]} numberOfLines={3}>
+            {t('guru.defenseBody', { a: 100 - guruDefensePct, b: guruDefensePct })}
+          </Text>
+          <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 8, color: C.textFaint }]} numberOfLines={2}>
+            {t('guru.rebalanceNote')}
+          </Text>
+        </>
+      ) : triple ? (
         <>
           {/* 프리셋 3종 — 전략 포트폴리오 카드 */}
           <Text style={[T.micro, { fontSize: 9, marginTop: 12 }]}>{t('portfolio.title').toUpperCase()}</Text>

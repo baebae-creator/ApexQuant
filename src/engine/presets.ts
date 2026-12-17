@@ -20,8 +20,11 @@ export type ExecutionMode = 'SIGNAL_ONLY' | 'PAPER_AUTO' | 'BYO_CONFIRM';
  * · `THIRTEEN_F`: '13F 클론 70% + 방어·급락 30%' 모드. 고정 종목·비중으로 운용하고
  *   급락 규칙(−12% 진입 / +5% 익절 / −7% 손절 / 10일)으로 대기 자금을 쓴다.
  *   엔진은 `src/engine/thirteenF.ts`, 종목·비중은 `src/data/thirteenF.ts`.
+ * · `GURU`: 구루별 전략 모드(2026-12-17). `tuning.guruId` 구루의 최신 13F 상위 종목을
+ *   재정규화해 따라가고, `tuning.guruDefensePct`(0/20/30%)만큼 SGOV·GLD로 대기한다.
+ *   엔진은 `src/engine/guruClone.ts`, 구루 목록·해설은 `src/data/gurus.ts`.
  */
-export type StrategyMode = 'TRIPLE' | 'THIRTEEN_F';
+export type StrategyMode = 'TRIPLE' | 'THIRTEEN_F' | 'GURU';
 
 /**
  * 모드 목록 — 2026-12-15 사용자 결정("이거로 싹 바꾸자")으로 **13F 클론 모드가 기본(메인)** 이고,
@@ -30,6 +33,7 @@ export type StrategyMode = 'TRIPLE' | 'THIRTEEN_F';
 export const STRATEGY_MODES: { id: StrategyMode; labelKey: string; noteKey: string }[] = [
   { id: 'THIRTEEN_F', labelKey: 'mode.thirteenF', noteKey: 'mode.thirteenFNote' },
   { id: 'TRIPLE', labelKey: 'mode.triple', noteKey: 'mode.tripleNote' },
+  { id: 'GURU', labelKey: 'mode.guru', noteKey: 'mode.guruNote' },
 ];
 
 /** 앱의 기본 전략 — 새로 설치했거나 저장값에 모드가 없을 때 이 모드로 시작한다. */

@@ -33,7 +33,10 @@ export type Track =
   | 'FOREVER_TECH'
   // 2026-12-14 추가 — '13F 클론 + 방어·급락' 모드의 보유(엔진은 src/engine/thirteenF.ts 가 맡는다).
   | 'TF_CLONE'
-  | 'TF_DIP';
+  | 'TF_DIP'
+  // 2026-12-17 추가 — 구루별 전략 모드의 보유(엔진은 src/engine/guruClone.ts 가 맡는다).
+  | 'GURU_CLONE'
+  | 'GURU_DEFENSE';
 export type ExperimentalTrack = 'EARLY_BREAKOUT_STAGED';
 export type EventTrack = Track | ExperimentalTrack | 'UNIVERSE_AND_SECTOR_REFRESH' | 'HWM_SETTLEMENT';
 export type BtcCycleAction = 'HOLD' | 'SELL_EXIT' | 'STRICT_NO_HOLD';

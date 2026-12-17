@@ -1,0 +1,1816 @@
+{
+ "generatedAt": "2026-12-17T03:53:16+00:00",
+ "source": "SEC EDGAR — 13F-HR information tables, SC 13D, Form 4 (owner transactions)",
+ "warnings": [],
+ "gurus": {
+  "buffett": {
+   "cik": "0001067983",
+   "category": "VALUE",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001193125-26-463399",
+   "totalValueUsd": 304196581325,
+   "positionCount": 30,
+   "coveragePct": 85.71,
+   "holdings": [
+    {
+     "ticker": "AAPL",
+     "cusip": "037833100",
+     "issuer": "APPLE INC",
+     "weightPct": 24.95,
+     "valueUsd": 75901188420
+    },
+    {
+     "ticker": "AXP",
+     "cusip": "025816109",
+     "issuer": "AMERICAN EXPRESS CO",
+     "weightPct": 15.16,
+     "valueUsd": 46104813870
+    },
+    {
+     "ticker": "KO",
+     "cusip": "191216100",
+     "issuer": "COCA COLA CO",
+     "weightPct": 11.32,
+     "valueUsd": 34432000000
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 8.91,
+     "valueUsd": 27110464741
+    },
+    {
+     "ticker": "BAC",
+     "cusip": "060505104",
+     "issuer": "BANK OF AMER CORP",
+     "weightPct": 8.16,
+     "valueUsd": 24812509222
+    },
+    {
+     "ticker": "CVX",
+     "cusip": "166764100",
+     "issuer": "CHEVRON CORPORATION",
+     "weightPct": 5.66,
+     "valueUsd": 17230393553
+    },
+    {
+     "ticker": "OXY",
+     "cusip": "674599105",
+     "issuer": "OCCIDENTAL PETE CORP",
+     "weightPct": 4.82,
+     "valueUsd": 14656559963
+    },
+    {
+     "ticker": "MCO",
+     "cusip": "615369105",
+     "issuer": "MOODYS CORP",
+     "weightPct": 3.68,
+     "valueUsd": 11203286284
+    },
+    {
+     "ticker": "GOOG",
+     "cusip": "02079K107",
+     "issuer": "ALPHABET INC",
+     "weightPct": 3.05,
+     "valueUsd": 9264186660
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "1개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "BERKSHIRE HATHAWAY INC",
+   "id": "buffett",
+   "en": "Warren Buffett",
+   "ko": "워런 버핏",
+   "fund": "Berkshire Hathaway"
+  },
+  "klarman": {
+   "cik": "0001061768",
+   "category": "VALUE",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-13",
+   "accession": "0001061768-26-000015",
+   "totalValueUsd": 5045853,
+   "positionCount": 21,
+   "coveragePct": 73.29,
+   "holdings": [
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 18.49,
+     "valueUsd": 932781
+    },
+    {
+     "ticker": "ELV",
+     "cusip": "036752103",
+     "issuer": "ELEVANCE HEALTH INC FORMERLY",
+     "weightPct": 9.83,
+     "valueUsd": 495805
+    },
+    {
+     "ticker": "QSR",
+     "cusip": "76131D103",
+     "issuer": "RESTAURANT BRANDS INTL INC",
+     "weightPct": 9.51,
+     "valueUsd": 480104
+    },
+    {
+     "ticker": "GPC",
+     "cusip": "372460105",
+     "issuer": "GENUINE PARTS CO",
+     "weightPct": 7.72,
+     "valueUsd": 389540
+    },
+    {
+     "ticker": "FERG",
+     "cusip": "31488V107",
+     "issuer": "FERGUSON ENTERPRISES INC",
+     "weightPct": 6.93,
+     "valueUsd": 349868
+    },
+    {
+     "ticker": "GOOG",
+     "cusip": "02079K107",
+     "issuer": "ALPHABET INC",
+     "weightPct": 6.41,
+     "valueUsd": 323679
+    },
+    {
+     "ticker": "WCC",
+     "cusip": "95082P105",
+     "issuer": "WESCO INTL INC",
+     "weightPct": 5.12,
+     "valueUsd": 258374
+    },
+    {
+     "ticker": "V",
+     "cusip": "92826C839",
+     "issuer": "VISA INC",
+     "weightPct": 4.99,
+     "valueUsd": 252018
+    },
+    {
+     "ticker": "UNP",
+     "cusip": "907818108",
+     "issuer": "UNION PAC CORP",
+     "weightPct": 4.29,
+     "valueUsd": 216451
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "1개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "BAUPOST GROUP LLC/MA",
+   "id": "klarman",
+   "en": "Seth Klarman",
+   "ko": "세스 클라만",
+   "fund": "Baupost Group"
+  },
+  "marks": {
+   "cik": "0000949509",
+   "category": "VALUE",
+   "form": "13F-HR",
+   "reportDate": "2026-06-30",
+   "filedAt": "2026-08-14",
+   "accession": "0000949509-26-000005",
+   "totalValueUsd": 5310831670,
+   "positionCount": 138,
+   "coveragePct": 32.64,
+   "holdings": [
+    {
+     "ticker": "EXE",
+     "cusip": "165167735",
+     "issuer": "EXPAND ENERGY CORP",
+     "weightPct": 8.99,
+     "valueUsd": 477605527
+    },
+    {
+     "ticker": "GTX",
+     "cusip": "366505105",
+     "issuer": "GARRETT MOTION INC",
+     "weightPct": 5.18,
+     "valueUsd": 275160183
+    },
+    {
+     "ticker": "SUPN",
+     "cusip": "45579U109",
+     "issuer": "INDIVIOR PHARMACEUTICALS INC",
+     "weightPct": 4.73,
+     "valueUsd": 251399508
+    },
+    {
+     "ticker": "TDS",
+     "cusip": "879433829",
+     "issuer": "TELEPHONE AND DATA SYSTEMS INC",
+     "weightPct": 3.68,
+     "valueUsd": 195520314
+    },
+    {
+     "ticker": "VNOM",
+     "cusip": "64361Q101",
+     "issuer": "VIPER ENERGY INC",
+     "weightPct": 3.03,
+     "valueUsd": 160756716
+    },
+    {
+     "ticker": "CORZ",
+     "cusip": "21874A106",
+     "issuer": "CORE SCIENTIFIC INC",
+     "weightPct": 2.41,
+     "valueUsd": 127788987
+    },
+    {
+     "ticker": "TLN",
+     "cusip": "87422Q109",
+     "issuer": "TALEN ENERGY CORP",
+     "weightPct": 2.4,
+     "valueUsd": 127235018
+    },
+    {
+     "ticker": "B",
+     "cusip": "06849F108",
+     "issuer": "BARRICK MINING CORP",
+     "weightPct": 2.22,
+     "valueUsd": 117759575
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "2개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "OAKTREE CAPITAL MANAGEMENT LP",
+   "id": "marks",
+   "en": "Howard Marks",
+   "ko": "하워드 막스",
+   "fund": "Oaktree Capital"
+  },
+  "lilu": {
+   "cik": "0001709323",
+   "category": "VALUE",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0002043585-26-000030",
+   "totalValueUsd": 3781431260,
+   "positionCount": 8,
+   "coveragePct": 99.99,
+   "holdings": [
+    {
+     "ticker": "PDD",
+     "cusip": "722304102",
+     "issuer": "PDD HOLDINGS INC",
+     "weightPct": 24.24,
+     "valueUsd": 916661615
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 23.14,
+     "valueUsd": 875098664
+    },
+    {
+     "ticker": "GOOG",
+     "cusip": "02079K107",
+     "issuer": "ALPHABET INC",
+     "weightPct": 22.09,
+     "valueUsd": 835255962
+    },
+    {
+     "ticker": "BRK-B",
+     "cusip": "084670702",
+     "issuer": "BERKSHIRE HATHAWAY INC DEL",
+     "weightPct": 14.59,
+     "valueUsd": 551886948
+    },
+    {
+     "ticker": "EWBC",
+     "cusip": "27579R104",
+     "issuer": "EAST WEST BANCORP INC",
+     "weightPct": 9.1,
+     "valueUsd": 344073179
+    },
+    {
+     "ticker": "TME",
+     "cusip": "88034P109",
+     "issuer": "TENCENT MUSIC ENTERTAINM",
+     "weightPct": 3.11,
+     "valueUsd": 117558000
+    },
+    {
+     "ticker": "CROX",
+     "cusip": "227046109",
+     "issuer": "CROCS INC",
+     "weightPct": 2.75,
+     "valueUsd": 104064880
+    },
+    {
+     "ticker": "AAPL",
+     "cusip": "037833100",
+     "issuer": "APPLE INC",
+     "weightPct": 0.97,
+     "valueUsd": 36832012
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "Himalaya Capital Management LLC",
+   "id": "lilu",
+   "en": "Li Lu",
+   "ko": "리루",
+   "fund": "Himalaya Capital"
+  },
+  "druckenmiller": {
+   "cik": "0001536411",
+   "category": "MACRO",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001536411-26-000011",
+   "totalValueUsd": 4148873,
+   "positionCount": 60,
+   "coveragePct": 55.68,
+   "holdings": [
+    {
+     "ticker": "NTRA",
+     "cusip": "632307104",
+     "issuer": "Natera Inc",
+     "weightPct": 31.49,
+     "valueUsd": 1306335
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "Amazon Com Inc",
+     "weightPct": 4.64,
+     "valueUsd": 192493
+    },
+    {
+     "ticker": "FOXA",
+     "cusip": "35137L105",
+     "issuer": "Fox Corp",
+     "weightPct": 4.6,
+     "valueUsd": 190835
+    },
+    {
+     "ticker": "YPF",
+     "cusip": "984245100",
+     "issuer": "Ypf Sociedad Anonima",
+     "weightPct": 4.28,
+     "valueUsd": 177555
+    },
+    {
+     "ticker": "U",
+     "cusip": "91332U101",
+     "issuer": "Unity Software Inc",
+     "weightPct": 3.9,
+     "valueUsd": 161935
+    },
+    {
+     "ticker": "SE",
+     "cusip": "81141R100",
+     "issuer": "Sea Ltd",
+     "weightPct": 3.74,
+     "valueUsd": 155072
+    },
+    {
+     "ticker": "EWZ",
+     "cusip": "464286400",
+     "issuer": "Ishares Inc",
+     "weightPct": 3.03,
+     "valueUsd": 125814
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "1개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "Duquesne Family Office LLC",
+   "id": "druckenmiller",
+   "en": "Stanley Druckenmiller",
+   "ko": "스탠리 드러켄밀러",
+   "fund": "Duquesne Family Office"
+  },
+  "soros": {
+   "cik": "0001029160",
+   "category": "MACRO",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-13",
+   "accession": "0000902664-26-004530",
+   "totalValueUsd": 6480694536,
+   "positionCount": 247,
+   "coveragePct": 28.26,
+   "holdings": [
+    {
+     "ticker": "INTC",
+     "cusip": "458140100",
+     "issuer": "INTEL CORP",
+     "weightPct": 5.25,
+     "valueUsd": 340250900
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 4.06,
+     "valueUsd": 262939456
+    },
+    {
+     "ticker": "TSM",
+     "cusip": "874039100",
+     "issuer": "TAIWAN SEMICONDUCTOR MANUFAC",
+     "weightPct": 3.86,
+     "valueUsd": 250409534
+    },
+    {
+     "ticker": "PCG",
+     "cusip": "69331CAL2",
+     "issuer": "PG&E CORP",
+     "weightPct": 3.37,
+     "valueUsd": 218712746
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 3.19,
+     "valueUsd": 206778317
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 3.03,
+     "valueUsd": 196137768
+    },
+    {
+     "ticker": "ZS",
+     "cusip": "98980GAD4",
+     "issuer": "ZSCALER INC",
+     "weightPct": 2.75,
+     "valueUsd": 178164060
+    },
+    {
+     "ticker": "BILL",
+     "cusip": "090043AF7",
+     "issuer": "BILL HOLDINGS INC",
+     "weightPct": 2.75,
+     "valueUsd": 177979507
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "SOROS FUND MANAGEMENT LLC",
+   "id": "soros",
+   "en": "George Soros",
+   "ko": "조지 소로스",
+   "fund": "Soros Fund Management"
+  },
+  "tudor": {
+   "cik": "0000923093",
+   "category": "MACRO",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0000902664-26-004567",
+   "totalValueUsd": 23077876533,
+   "positionCount": 1748,
+   "coveragePct": 15.33,
+   "holdings": [
+    {
+     "ticker": "SPY",
+     "cusip": "78462F103",
+     "issuer": "State Street SPDR S&P 500 ETF Trust - US ETP",
+     "weightPct": 4.99,
+     "valueUsd": 1150786554
+    },
+    {
+     "ticker": "TSM",
+     "cusip": "874039100",
+     "issuer": "Taiwan Semiconductor Manufacturing Co Ltd - US ADR",
+     "weightPct": 3.06,
+     "valueUsd": 706241881
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "Nvidia Corp - US",
+     "weightPct": 1.46,
+     "valueUsd": 337759860
+    },
+    {
+     "ticker": "IWM",
+     "cusip": "464287655",
+     "issuer": "Ishares Russell 2000 Etf - US ETP",
+     "weightPct": 1.46,
+     "valueUsd": 337385693
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "Meta Platforms Inc - US",
+     "weightPct": 1.23,
+     "valueUsd": 282879665
+    },
+    {
+     "ticker": "IVV",
+     "cusip": "464287200",
+     "issuer": "Ishares Core S&P 500 Etf - US ETP",
+     "weightPct": 1.07,
+     "valueUsd": 247213317
+    },
+    {
+     "ticker": "XLU",
+     "cusip": "81369Y886",
+     "issuer": "State Street Utilities Select Sector SPDR ETF - US",
+     "weightPct": 1.04,
+     "valueUsd": 239422058
+    },
+    {
+     "ticker": "KVUE",
+     "cusip": "49177J102",
+     "issuer": "Kenvue Inc - US",
+     "weightPct": 1.02,
+     "valueUsd": 234739528
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "TUDOR INVESTMENT CORP ET AL",
+   "id": "tudor",
+   "en": "Paul Tudor Jones",
+   "ko": "폴 튜더 존스",
+   "fund": "Tudor Investment"
+  },
+  "dalio": {
+   "cik": "0001350694",
+   "category": "MACRO",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001350694-26-000004",
+   "totalValueUsd": 22985792515,
+   "positionCount": 974,
+   "coveragePct": 26.16,
+   "holdings": [
+    {
+     "ticker": "SPY",
+     "cusip": "78462F103",
+     "issuer": "STATE STR SPDR S&P 500 ETF T",
+     "weightPct": 11.29,
+     "valueUsd": 2595471644
+    },
+    {
+     "ticker": "IVV",
+     "cusip": "464287200",
+     "issuer": "ISHARES TR",
+     "weightPct": 5.02,
+     "valueUsd": 1154942390
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 2.67,
+     "valueUsd": 613935912
+    },
+    {
+     "ticker": "AVGO",
+     "cusip": "11135F101",
+     "issuer": "BROADCOM INC",
+     "weightPct": 2.01,
+     "valueUsd": 461725648
+    },
+    {
+     "ticker": "LRCX",
+     "cusip": "512807306",
+     "issuer": "LAM RESEARCH CORP",
+     "weightPct": 1.51,
+     "valueUsd": 348182821
+    },
+    {
+     "ticker": "AMD",
+     "cusip": "007903107",
+     "issuer": "ADVANCED MICRO DEVICES INC",
+     "weightPct": 1.31,
+     "valueUsd": 300580323
+    },
+    {
+     "ticker": "AMAT",
+     "cusip": "038222105",
+     "issuer": "APPLIED MATLS INC",
+     "weightPct": 1.25,
+     "valueUsd": 288100753
+    },
+    {
+     "ticker": "MU",
+     "cusip": "595112103",
+     "issuer": "MICRON TECHNOLOGY INC",
+     "weightPct": 1.1,
+     "valueUsd": 252557818
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "Bridgewater Associates, LP",
+   "id": "dalio",
+   "en": "Ray Dalio",
+   "ko": "레이 달리오",
+   "fund": "Bridgewater Associates"
+  },
+  "simons": {
+   "cik": "0001037389",
+   "category": "QUANT",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-12",
+   "accession": "0001037389-26-000062",
+   "totalValueUsd": 73424247652,
+   "positionCount": 3151,
+   "coveragePct": 11.98,
+   "holdings": [
+    {
+     "ticker": "MU",
+     "cusip": "595112103",
+     "issuer": "MICRON TECHNOLOGY INC",
+     "weightPct": 2.21,
+     "valueUsd": 1619650963
+    },
+    {
+     "ticker": "AMD",
+     "cusip": "007903107",
+     "issuer": "ADVANCED MICRO DEVICES INC",
+     "weightPct": 1.64,
+     "valueUsd": 1205536416
+    },
+    {
+     "ticker": "UTHR",
+     "cusip": "91307C102",
+     "issuer": "UNITED THERAPEUTICS CORP DEL",
+     "weightPct": 1.24,
+     "valueUsd": 908152909
+    },
+    {
+     "ticker": "INTC",
+     "cusip": "458140100",
+     "issuer": "INTEL CORP",
+     "weightPct": 1.14,
+     "valueUsd": 834545560
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 1.13,
+     "valueUsd": 827731731
+    },
+    {
+     "ticker": "UNH",
+     "cusip": "91324P102",
+     "issuer": "UNITEDHEALTH GROUP INC",
+     "weightPct": 1.11,
+     "valueUsd": 817384838
+    },
+    {
+     "ticker": "EXEL",
+     "cusip": "30161Q104",
+     "issuer": "EXELIXIS INC",
+     "weightPct": 1.02,
+     "valueUsd": 747221198
+    },
+    {
+     "ticker": "VRSN",
+     "cusip": "92343E102",
+     "issuer": "VERISIGN INC",
+     "weightPct": 0.88,
+     "valueUsd": 648925033
+    },
+    {
+     "ticker": "SPCX",
+     "cusip": "84615Q103",
+     "issuer": "SPACE EXPLORATION TECHN CORP",
+     "weightPct": 0.85,
+     "valueUsd": 620517529
+    },
+    {
+     "ticker": "CORT",
+     "cusip": "218352102",
+     "issuer": "CORCEPT THERAPEUTICS INC",
+     "weightPct": 0.76,
+     "valueUsd": 558875064
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "RENAISSANCE TECHNOLOGIES LLC",
+   "id": "simons",
+   "en": "Jim Simons",
+   "ko": "짐 사이먼스",
+   "fund": "Renaissance Technologies"
+  },
+  "asness": {
+   "cik": "0001167557",
+   "category": "QUANT",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001167557-26-000324",
+   "totalValueUsd": 337406348561,
+   "positionCount": 4057,
+   "coveragePct": 13.0,
+   "holdings": [
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 3.01,
+     "valueUsd": 10165105627
+    },
+    {
+     "ticker": "AAPL",
+     "cusip": "037833100",
+     "issuer": "APPLE INC",
+     "weightPct": 2.06,
+     "valueUsd": 6956543948
+    },
+    {
+     "ticker": "MSFT",
+     "cusip": "594918104",
+     "issuer": "MICROSOFT CORP",
+     "weightPct": 1.92,
+     "valueUsd": 6475052553
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 1.23,
+     "valueUsd": 4133361042
+    },
+    {
+     "ticker": "MU",
+     "cusip": "595112103",
+     "issuer": "MICRON TECHNOLOGY INC",
+     "weightPct": 1.21,
+     "valueUsd": 4085601725
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 0.8,
+     "valueUsd": 2707719324
+    },
+    {
+     "ticker": "AVGO",
+     "cusip": "11135F101",
+     "issuer": "BROADCOM INC",
+     "weightPct": 0.75,
+     "valueUsd": 2525295527
+    },
+    {
+     "ticker": "GOOG",
+     "cusip": "02079K107",
+     "issuer": "ALPHABET INC",
+     "weightPct": 0.72,
+     "valueUsd": 2414823040
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 0.67,
+     "valueUsd": 2247990270
+    },
+    {
+     "ticker": "FTNT",
+     "cusip": "34959E109",
+     "issuer": "FORTINET INC",
+     "weightPct": 0.63,
+     "valueUsd": 2123223193
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "AQR CAPITAL MANAGEMENT LLC",
+   "id": "asness",
+   "en": "Cliff Asness",
+   "ko": "클리프 애스니스",
+   "fund": "AQR Capital"
+  },
+  "griffin": {
+   "cik": "0001423053",
+   "category": "QUANT",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001104659-26-128228",
+   "totalValueUsd": 182485092392,
+   "positionCount": 6483,
+   "coveragePct": 15.41,
+   "holdings": [
+    {
+     "ticker": "IVV",
+     "cusip": "464287200",
+     "issuer": "ISHARES TR",
+     "weightPct": 6.16,
+     "valueUsd": 11233213626
+    },
+    {
+     "ticker": "MSFT",
+     "cusip": "594918104",
+     "issuer": "MICROSOFT CORP",
+     "weightPct": 1.64,
+     "valueUsd": 2995257526
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 1.46,
+     "valueUsd": 2663091220
+    },
+    {
+     "ticker": "SPY",
+     "cusip": "78462F103",
+     "issuer": "STATE STR SPDR S&P 500 ETF T",
+     "weightPct": 1.39,
+     "valueUsd": 2527722645
+    },
+    {
+     "ticker": "MA",
+     "cusip": "57636Q104",
+     "issuer": "MASTERCARD INCORPORATED",
+     "weightPct": 1.16,
+     "valueUsd": 2109865213
+    },
+    {
+     "ticker": "AAPL",
+     "cusip": "037833100",
+     "issuer": "APPLE INC",
+     "weightPct": 0.83,
+     "valueUsd": 1520533354
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 0.73,
+     "valueUsd": 1335902665
+    },
+    {
+     "ticker": "WBD",
+     "cusip": "934423104",
+     "issuer": "WARNER BROS DISCOVERY INC",
+     "weightPct": 0.71,
+     "valueUsd": 1294975700
+    },
+    {
+     "ticker": "PG",
+     "cusip": "742718109",
+     "issuer": "PROCTER & GAMBLE CO",
+     "weightPct": 0.67,
+     "valueUsd": 1221473852
+    },
+    {
+     "ticker": "NSC",
+     "cusip": "655844108",
+     "issuer": "NORFOLK SOUTHN CORP",
+     "weightPct": 0.66,
+     "valueUsd": 1204977945
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "CITADEL ADVISORS LLC",
+   "id": "griffin",
+   "en": "Ken Griffin",
+   "ko": "켄 그리핀",
+   "fund": "Citadel Advisors"
+  },
+  "ackman": {
+   "cik": "0001336528",
+   "category": "ACTIVIST",
+   "form": "13F-HR",
+   "reportDate": "2026-03-31",
+   "filedAt": "2026-05-15",
+   "accession": "0001172661-26-002336",
+   "totalValueUsd": 13714299861,
+   "positionCount": 11,
+   "coveragePct": 98.77,
+   "holdings": [
+    {
+     "ticker": "BN",
+     "cusip": "11271J107",
+     "issuer": "BROOKFIELD CORP",
+     "weightPct": 17.62,
+     "valueUsd": 2415946008
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 17.39,
+     "valueUsd": 2385104083
+    },
+    {
+     "ticker": "UBER",
+     "cusip": "90353T100",
+     "issuer": "UBER TECHNOLOGIES INC",
+     "weightPct": 15.71,
+     "valueUsd": 2154934398
+    },
+    {
+     "ticker": "MSFT",
+     "cusip": "594918104",
+     "issuer": "MICROSOFT CORP",
+     "weightPct": 15.26,
+     "valueUsd": 2092970053
+    },
+    {
+     "ticker": "QSR",
+     "cusip": "76131D103",
+     "issuer": "RESTAURANT BRANDS INTL INC",
+     "weightPct": 12.2,
+     "valueUsd": 1673501194
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 11.1,
+     "valueUsd": 1522358404
+    },
+    {
+     "ticker": "HHH",
+     "cusip": "44267T102",
+     "issuer": "HOWARD HUGHES HOLDINGS INC",
+     "weightPct": 8.7,
+     "valueUsd": 1192581569
+    },
+    {
+     "ticker": "SEG",
+     "cusip": "812215200",
+     "issuer": "SEAPORT ENTMT GROUP INC",
+     "weightPct": 0.79,
+     "valueUsd": 107910794
+    }
+   ],
+   "event13D": {
+    "form": "SC 13D/A",
+    "filedAt": "2024-10-22",
+    "cusip": "812215200",
+    "issuer": "SEAPORT ENTERTAINMENT GROUP INC.",
+    "ticker": "SEG",
+    "accession": "0000950170-24-116421"
+   },
+   "warnings": [],
+   "secName": "Pershing Square Capital Management, L.P.",
+   "id": "ackman",
+   "en": "Bill Ackman",
+   "ko": "빌 애크먼",
+   "fund": "Pershing Square"
+  },
+  "icahn": {
+   "cik": "0000921669",
+   "category": "ACTIVIST",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-13",
+   "accession": "0001539497-26-002964",
+   "totalValueUsd": 9428081917,
+   "positionCount": 10,
+   "coveragePct": 99.11,
+   "holdings": [
+    {
+     "ticker": "IEP",
+     "cusip": "451100101",
+     "issuer": "Icahn Enterprises LP",
+     "weightPct": 47.18,
+     "valueUsd": 4447740626
+    },
+    {
+     "ticker": "CVI",
+     "cusip": "12662P108",
+     "issuer": "CVR Energy Inc",
+     "weightPct": 38.51,
+     "valueUsd": 3630583606
+    },
+    {
+     "ticker": "UAN",
+     "cusip": "126633205",
+     "issuer": "CVR Partners, LP",
+     "weightPct": 5.47,
+     "valueUsd": 515453836
+    },
+    {
+     "ticker": "CTRI",
+     "cusip": "155923105",
+     "issuer": "Centuri Holdings, Inc.",
+     "weightPct": 3.05,
+     "valueUsd": 287294322
+    },
+    {
+     "ticker": "IFF",
+     "cusip": "459506101",
+     "issuer": "International Flavors and Fragrances Inc.",
+     "weightPct": 2.65,
+     "valueUsd": 249916413
+    },
+    {
+     "ticker": "CZR",
+     "cusip": "12769G100",
+     "issuer": "Caesars Entertainment, Inc.",
+     "weightPct": 0.77,
+     "valueUsd": 72349232
+    },
+    {
+     "ticker": "MNRO",
+     "cusip": "610236101",
+     "issuer": "Monro, Inc.",
+     "weightPct": 0.75,
+     "valueUsd": 71049236
+    },
+    {
+     "ticker": "SD",
+     "cusip": "80007P869",
+     "issuer": "SandRidge Energy, Inc.",
+     "weightPct": 0.73,
+     "valueUsd": 68561946
+    }
+   ],
+   "event13D": {
+    "form": "SC 13D/A",
+    "filedAt": "2024-11-20",
+    "cusip": "844895102",
+    "issuer": "Southwest Gas Holdings, Inc.",
+    "ticker": "SWX",
+    "accession": "0001539497-24-002482"
+   },
+   "warnings": [],
+   "secName": "ICAHN CARL C",
+   "id": "icahn",
+   "en": "Carl Icahn",
+   "ko": "칼 아이칸",
+   "fund": "Icahn Capital"
+  },
+  "loeb": {
+   "cik": "0001040273",
+   "category": "ACTIVIST",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001040273-26-000004",
+   "totalValueUsd": 4542594933,
+   "positionCount": 38,
+   "coveragePct": 42.61,
+   "holdings": [
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 10.46,
+     "valueUsd": 474992900
+    },
+    {
+     "ticker": "UNM",
+     "cusip": "91529Y106",
+     "issuer": "UNUM GROUP",
+     "weightPct": 9.66,
+     "valueUsd": 438650000
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 7.54,
+     "valueUsd": 342570000
+    },
+    {
+     "ticker": "XYZ",
+     "cusip": "852234103",
+     "issuer": "BLOCK INC",
+     "weightPct": 5.15,
+     "valueUsd": 233825400
+    },
+    {
+     "ticker": "MSFT",
+     "cusip": "594918104",
+     "issuer": "MICROSOFT CORP",
+     "weightPct": 5.08,
+     "valueUsd": 230805000
+    },
+    {
+     "ticker": "COF",
+     "cusip": "14040H105",
+     "issuer": "CAPITAL ONE FINL CORP",
+     "weightPct": 4.72,
+     "valueUsd": 214307700
+    }
+   ],
+   "event13D": {
+    "form": "SC 13D/A",
+    "filedAt": "2024-10-25",
+    "cusip": "070830104",
+    "issuer": "Bath & Body Works, Inc.",
+    "ticker": "BBWI",
+    "accession": "0001193125-24-244316"
+   },
+   "warnings": [
+    "2개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "Third Point LLC",
+   "id": "loeb",
+   "en": "Dan Loeb",
+   "ko": "댄 로브",
+   "fund": "Third Point"
+  },
+  "wood": {
+   "cik": "0001697748",
+   "category": "GROWTH",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-13",
+   "accession": "0001104659-26-126785",
+   "totalValueUsd": 17373614456,
+   "positionCount": 181,
+   "coveragePct": 36.93,
+   "holdings": [
+    {
+     "ticker": "TSLA",
+     "cusip": "88160R101",
+     "issuer": "Tesla Inc",
+     "weightPct": 6.89,
+     "valueUsd": 1196306136
+    },
+    {
+     "ticker": "SPCX",
+     "cusip": "84615Q103",
+     "issuer": "Space Exploration Technologies",
+     "weightPct": 5.86,
+     "valueUsd": 1017764417
+    },
+    {
+     "ticker": "TEM",
+     "cusip": "88023B103",
+     "issuer": "Tempus AI Inc",
+     "weightPct": 4.41,
+     "valueUsd": 766382941
+    },
+    {
+     "ticker": "TWST",
+     "cusip": "90184D100",
+     "issuer": "Twist Bioscience Corp",
+     "weightPct": 3.78,
+     "valueUsd": 656640575
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA Corp",
+     "weightPct": 3.37,
+     "valueUsd": 584932116
+    },
+    {
+     "ticker": "TXG",
+     "cusip": "88025U109",
+     "issuer": "10X Genomics Inc",
+     "weightPct": 3.26,
+     "valueUsd": 566828112
+    },
+    {
+     "ticker": "CRCL",
+     "cusip": "172573107",
+     "issuer": "Circle Internet Group Inc",
+     "weightPct": 3.24,
+     "valueUsd": 563479299
+    },
+    {
+     "ticker": "COIN",
+     "cusip": "19260Q107",
+     "issuer": "Coinbase Global Inc",
+     "weightPct": 3.14,
+     "valueUsd": 545771189
+    },
+    {
+     "ticker": "HOOD",
+     "cusip": "770700102",
+     "issuer": "Robinhood Markets Inc",
+     "weightPct": 2.98,
+     "valueUsd": 517972160
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "1개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "ARK Investment Management LLC",
+   "id": "wood",
+   "en": "Cathie Wood",
+   "ko": "캐시 우드",
+   "fund": "ARK Investment"
+  },
+  "burry": {
+   "cik": "0001649339",
+   "category": "GROWTH",
+   "form": "13F-HR",
+   "reportDate": "2025-09-30",
+   "filedAt": "2025-11-03",
+   "accession": "0001649339-25-000007",
+   "totalValueUsd": 68138076,
+   "positionCount": 4,
+   "coveragePct": 100.0,
+   "holdings": [
+    {
+     "ticker": "MOH",
+     "cusip": "60855R100",
+     "issuer": "MOLINA HEALTHCARE INC",
+     "weightPct": 35.11,
+     "valueUsd": 23920000
+    },
+    {
+     "ticker": "LULU",
+     "cusip": "550021109",
+     "issuer": "LULULEMON ATHLETICA INC",
+     "weightPct": 26.11,
+     "valueUsd": 17793000
+    },
+    {
+     "ticker": "SLM",
+     "cusip": "78442P106",
+     "issuer": "SLM CORP",
+     "weightPct": 19.5,
+     "valueUsd": 13287895
+    },
+    {
+     "ticker": "BRKR",
+     "cusip": "116794207",
+     "issuer": "BRUKER CORP",
+     "weightPct": 19.28,
+     "valueUsd": 13137181
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "Scion Asset Management, LLC",
+   "id": "burry",
+   "en": "Michael Burry",
+   "ko": "마이클 버리",
+   "fund": "Scion Asset Management"
+  },
+  "tepper": {
+   "cik": "0001656456",
+   "category": "GROWTH",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001656456-26-000004",
+   "totalValueUsd": 7559628593,
+   "positionCount": 24,
+   "coveragePct": 72.02,
+   "holdings": [
+    {
+     "ticker": "MU",
+     "cusip": "595112103",
+     "issuer": "MICRON TECHNOLOGY INC",
+     "weightPct": 17.61,
+     "valueUsd": 1331387500
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 14.75,
+     "valueUsd": 1114946250
+    },
+    {
+     "ticker": "TSM",
+     "cusip": "874039100",
+     "issuer": "TAIWAN SEMICONDUCTOR MANUFAC",
+     "weightPct": 9.5,
+     "valueUsd": 718499250
+    },
+    {
+     "ticker": "SPCX",
+     "cusip": "84615Q103",
+     "issuer": "SPACE EXPLORATION TECHN CORP",
+     "weightPct": 7.36,
+     "valueUsd": 556547062
+    },
+    {
+     "ticker": "UBER",
+     "cusip": "90353T100",
+     "issuer": "UBER TECHNOLOGIES INC",
+     "weightPct": 6.63,
+     "valueUsd": 501150650
+    },
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 6.04,
+     "valueUsd": 456760000
+    },
+    {
+     "ticker": "EWY",
+     "cusip": "464286772",
+     "issuer": "ISHARES INC",
+     "weightPct": 5.09,
+     "valueUsd": 384961914
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 5.04,
+     "valueUsd": 380719500
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "Appaloosa LP",
+   "id": "tepper",
+   "en": "David Tepper",
+   "ko": "데이비드 테퍼",
+   "fund": "Appaloosa"
+  },
+  "hohn": {
+   "cik": "0001647251",
+   "category": "GROWTH",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0001647251-26-000011",
+   "totalValueUsd": 49583884496,
+   "positionCount": 12,
+   "coveragePct": 92.95,
+   "holdings": [
+    {
+     "ticker": "GE",
+     "cusip": "369604301",
+     "issuer": "GE AEROSPACE",
+     "weightPct": 29.83,
+     "valueUsd": 14792625484
+    },
+    {
+     "ticker": "V",
+     "cusip": "92826C839",
+     "issuer": "VISA INC",
+     "weightPct": 22.02,
+     "valueUsd": 10917930511
+    },
+    {
+     "ticker": "MCO",
+     "cusip": "615369105",
+     "issuer": "MOODYS CORP",
+     "weightPct": 13.08,
+     "valueUsd": 6484531807
+    },
+    {
+     "ticker": "SPGI",
+     "cusip": "78409V104",
+     "issuer": "S&P GLOBAL INC",
+     "weightPct": 11.2,
+     "valueUsd": 5554909578
+    },
+    {
+     "ticker": "CP",
+     "cusip": "13646K108",
+     "issuer": "CANADIAN PACIFIC KANSAS CITY",
+     "weightPct": 7.64,
+     "valueUsd": 3787134760
+    },
+    {
+     "ticker": "GOOG",
+     "cusip": "02079K107",
+     "issuer": "ALPHABET INC",
+     "weightPct": 6.92,
+     "valueUsd": 3430344750
+    },
+    {
+     "ticker": "CNI",
+     "cusip": "136375102",
+     "issuer": "CANADIAN NATL RY CO",
+     "weightPct": 2.26,
+     "valueUsd": 1122649584
+    }
+   ],
+   "event13D": null,
+   "warnings": [
+    "1개 종목은 CUSIP→티커 매핑 실패로 제외했습니다."
+   ],
+   "secName": "TCI Fund Management Ltd",
+   "id": "hohn",
+   "en": "Christopher Hohn",
+   "ko": "크리스 혼",
+   "fund": "TCI Fund Management"
+  },
+  "coleman": {
+   "cik": "0001167483",
+   "category": "GROWTH",
+   "form": "13F-HR",
+   "reportDate": "2026-09-30",
+   "filedAt": "2026-11-16",
+   "accession": "0000919574-26-008062",
+   "totalValueUsd": 20173101170,
+   "positionCount": 45,
+   "coveragePct": 59.75,
+   "holdings": [
+    {
+     "ticker": "NVDA",
+     "cusip": "67066G104",
+     "issuer": "NVIDIA CORPORATION",
+     "weightPct": 13.59,
+     "valueUsd": 2740560000
+    },
+    {
+     "ticker": "AMZN",
+     "cusip": "023135106",
+     "issuer": "AMAZON COM INC",
+     "weightPct": 11.46,
+     "valueUsd": 2311877799
+    },
+    {
+     "ticker": "META",
+     "cusip": "30303M102",
+     "issuer": "META PLATFORMS INC",
+     "weightPct": 8.08,
+     "valueUsd": 1630449026
+    },
+    {
+     "ticker": "TSM",
+     "cusip": "874039100",
+     "issuer": "TAIWAN SEMICONDUCTOR MANUFAC",
+     "weightPct": 7.09,
+     "valueUsd": 1429664790
+    },
+    {
+     "ticker": "MSFT",
+     "cusip": "594918104",
+     "issuer": "MICROSOFT CORP",
+     "weightPct": 5.76,
+     "valueUsd": 1162699678
+    },
+    {
+     "ticker": "GOOGL",
+     "cusip": "02079K305",
+     "issuer": "ALPHABET INC",
+     "weightPct": 5.71,
+     "valueUsd": 1152398929
+    },
+    {
+     "ticker": "CPAY",
+     "cusip": "219948106",
+     "issuer": "CORPAY INC",
+     "weightPct": 4.14,
+     "valueUsd": 835442202
+    },
+    {
+     "ticker": "CBRS",
+     "cusip": "15675D103",
+     "issuer": "CEREBRAS SYSTEMS INC",
+     "weightPct": 3.92,
+     "valueUsd": 789893545
+    }
+   ],
+   "event13D": null,
+   "warnings": [],
+   "secName": "TIGER GLOBAL MANAGEMENT LLC",
+   "id": "coleman",
+   "en": "Chase Coleman",
+   "ko": "체이스 콜먼",
+   "fund": "Tiger Global"
+  }
+ },
+ "insiders": {
+  "windowDays": 730,
+  "people": [
+   {
+    "clone_of": null,
+    "id": "musk",
+    "en": "Elon Musk",
+    "ko": "일론 머스크",
+    "cik": "0001494730",
+    "role": "Tesla·SpaceX CEO",
+    "lastPurchase": {
+     "ticker": "TSLA",
+     "date": "2025-09-12",
+     "code": "P",
+     "shares": 22537.0,
+     "price": 371.9,
+     "valueUsd": 8381510,
+     "form": "4",
+     "accession": "0001104659-25-089693"
+    },
+    "lastSale": {
+     "ticker": "SPCX",
+     "date": "2026-04-02",
+     "code": "S",
+     "shares": 11390.0,
+     "price": 105.318,
+     "valueUsd": 1199572,
+     "form": "4",
+     "accession": "0001628280-26-044069"
+    },
+    "purchases": [
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 22537.0,
+      "price": 371.9,
+      "valueUsd": 8381510,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 34530.0,
+      "price": 372.821,
+      "valueUsd": 12873509,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 45909.0,
+      "price": 373.989,
+      "valueUsd": 17169461,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 8000.0,
+      "price": 374.57,
+      "valueUsd": 2996560,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 31019.0,
+      "price": 376.145,
+      "valueUsd": 11667642,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 47384.0,
+      "price": 377.063,
+      "valueUsd": 17866753,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 54526.0,
+      "price": 378.433,
+      "valueUsd": 20634438,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 50334.0,
+      "price": 379.2,
+      "valueUsd": 19086653,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 18293.0,
+      "price": 380.43,
+      "valueUsd": 6959206,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 29410.0,
+      "price": 381.529,
+      "valueUsd": 11220768,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 18137.0,
+      "price": 382.489,
+      "valueUsd": 6937203,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     },
+     {
+      "ticker": "TSLA",
+      "date": "2025-09-12",
+      "code": "P",
+      "shares": 28271.0,
+      "price": 383.686,
+      "valueUsd": 10847187,
+      "form": "4",
+      "accession": "0001104659-25-089693"
+     }
+    ],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "zuckerberg",
+    "en": "Mark Zuckerberg",
+    "ko": "마크 저커버그",
+    "cik": "0001548760",
+    "role": "Meta CEO",
+    "lastPurchase": null,
+    "lastSale": {
+     "ticker": "META",
+     "date": "2026-09-24",
+     "code": "S",
+     "shares": 2093.0,
+     "price": 775.3906,
+     "valueUsd": 1622893,
+     "form": "4",
+     "accession": "0000950103-26-014647"
+    },
+    "purchases": [],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "bezos",
+    "en": "Jeff Bezos",
+    "ko": "제프 베이조스",
+    "cik": "0001043298",
+    "role": "Amazon 창업자",
+    "lastPurchase": null,
+    "lastSale": {
+     "ticker": "AMZN",
+     "date": "2026-08-03",
+     "code": "S",
+     "shares": 1209649.0,
+     "price": 286.4083,
+     "valueUsd": 346453514,
+     "form": "4",
+     "accession": "0001018724-26-000028"
+    },
+    "purchases": [],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "cook",
+    "en": "Tim Cook",
+    "ko": "팀 쿡",
+    "cik": "0001214156",
+    "role": "Apple CEO",
+    "lastPurchase": {
+     "ticker": "NKE",
+     "date": "2026-04-10",
+     "code": "P",
+     "shares": 25000.0,
+     "price": 42.43,
+     "valueUsd": 1060750,
+     "form": "4",
+     "accession": "0000320187-26-000049"
+    },
+    "lastSale": {
+     "ticker": "AAPL",
+     "date": "2026-10-02",
+     "code": "S",
+     "shares": 23143.0,
+     "price": 331.44,
+     "valueUsd": 7670516,
+     "form": "4",
+     "accession": "0001140361-26-038674"
+    },
+    "purchases": [
+     {
+      "ticker": "NKE",
+      "date": "2026-04-10",
+      "code": "P",
+      "shares": 25000.0,
+      "price": 42.43,
+      "valueUsd": 1060750,
+      "form": "4",
+      "accession": "0000320187-26-000049"
+     }
+    ],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "nadella",
+    "en": "Satya Nadella",
+    "ko": "사티아 나델라",
+    "cik": "0001513142",
+    "role": "Microsoft CEO",
+    "lastPurchase": null,
+    "lastSale": {
+     "ticker": "MSFT",
+     "date": "2026-09-01",
+     "code": "S",
+     "shares": 1040.0,
+     "price": 498.2396,
+     "valueUsd": 518169,
+     "form": "4",
+     "accession": "0000789019-26-000161"
+    },
+    "purchases": [],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "ellison",
+    "en": "Larry Ellison",
+    "ko": "래리 엘리슨",
+    "cik": "0000901999",
+    "role": "Oracle 창업자",
+    "lastPurchase": null,
+    "lastSale": null,
+    "purchases": [],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "saylor",
+    "en": "Michael Saylor",
+    "ko": "마이클 세일러",
+    "cik": "0001079782",
+    "role": "Strategy 의장",
+    "lastPurchase": null,
+    "lastSale": null,
+    "purchases": [],
+    "warnings": []
+   },
+   {
+    "clone_of": null,
+    "id": "jensen",
+    "en": "Jensen Huang",
+    "ko": "젠슨 황",
+    "cik": "0001197649",
+    "role": "NVIDIA CEO",
+    "lastPurchase": null,
+    "lastSale": {
+     "ticker": "NVDA",
+     "date": "2025-10-29",
+     "code": "S",
+     "shares": 3013.0,
+     "price": 205.6542,
+     "valueUsd": 619636,
+     "form": "4",
+     "accession": "0001197649-25-000056"
+    },
+    "purchases": [],
+    "warnings": []
+   }
+  ],
+  "book": [
+   {
+    "ticker": "TSLA",
+    "people": [
+     "musk"
+    ],
+    "valueUsd": 146640890,
+    "lastDate": "2025-09-12"
+   },
+   {
+    "ticker": "NKE",
+    "people": [
+     "cook"
+    ],
+    "valueUsd": 1060750,
+    "lastDate": "2026-04-10"
+   }
+  ]
+ }
+}

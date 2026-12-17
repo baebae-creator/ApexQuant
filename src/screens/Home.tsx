@@ -43,6 +43,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
     scan,
     scanning,
     openDetail,
+    guru,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -53,8 +54,13 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const regimeTone = REGIME_COLOR[regime.regime] ?? REGIME_COLOR.NORMAL;
   const empty = state.book.positions.length === 0 && Math.abs(state.book.cash - state.book.startCash) < 1;
   const tf = state.tuning.mode === 'THIRTEEN_F';
-  // 13F 메인 모드에서는 관심 종목도 13F 클론 10종목을 보여 준다.
-  const watchSymbols = tf ? TF_CLONE_TICKERS : WATCHLIST;
+  const guruMode = state.tuning.mode === 'GURU';
+  // 13F·구루 모드에서는 관심 종목도 그 북의 종목을 보여 준다.
+  const watchSymbols = guruMode
+    ? guru.holdings.map((h) => h.ticker).slice(0, 12)
+    : tf
+      ? TF_CLONE_TICKERS
+      : WATCHLIST;
   const clonePct = allocation.find((a) => a.track === 'TF_CLONE')?.pct ?? 0;
   const standbyPct = allocation.find((a) => a.track === 'DEFENSE_PARKING')?.pct ?? 0;
   const dipCount = state.book.positions.filter((p) => p.track === 'TF_DIP').length;
@@ -214,11 +220,13 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
           <Text style={[T.meta, { fontSize: 9.5 }]}>{t('engine.trackCaps')}</Text>
           <Text style={[T.meta, { fontSize: 9.5 }]} numberOfLines={1}>
-            {state.tuning.mode === 'THIRTEEN_F'
-              ? t('tf.allocTargets')
-              : `${Math.round(state.tuning.longMaxPct * 100)}% / ${Math.round(state.tuning.bounceMaxPct * 100)}% / ${Math.round(
-                  state.tuning.vaccineMaxPct * 100,
-                )}%`}
+            {guruMode
+              ? t('guru.allocTargets', { a: 100 - state.tuning.guruDefensePct, b: state.tuning.guruDefensePct })
+              : tf
+                ? t('tf.allocTargets')
+                : `${Math.round(state.tuning.longMaxPct * 100)}% / ${Math.round(state.tuning.bounceMaxPct * 100)}% / ${Math.round(
+                    state.tuning.vaccineMaxPct * 100,
+                  )}%`}
           </Text>
         </View>
         <View style={{ marginTop: 9, gap: 8 }}>

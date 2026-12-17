@@ -26,6 +26,24 @@ export function AllocationGauge() {
   const ratePct = (state.tuning.mmfRate * 100).toFixed(1);
 
   const buckets = useMemo(() => {
+    // 구루 모드 — 주식 (100 − 방어%) · 금 (방어% × 20%) · 대기(SGOV+현금)가 목표다.
+    if (state.tuning.mode === 'GURU') {
+      const valueOf = (filter: (track: string, ticker: string) => boolean) =>
+        state.book.positions
+          .filter((p) => filter(p.track, p.ticker))
+          .reduce((s, p) => s + p.shares * (prices[p.ticker] ?? p.entryPrice), 0);
+      const def = state.tuning.guruDefensePct;
+      return allocationPlan({
+        nav,
+        stockValue: valueOf((track) => track === 'GURU_CLONE'),
+        goldValue: valueOf((track, ticker) => track === 'GURU_DEFENSE' && ticker === 'GLD'),
+        cashValue:
+          state.book.cash + valueOf((track, ticker) => track === 'GURU_DEFENSE' && ticker === 'SGOV'),
+        longMaxPct: state.tuning.longMaxPct,
+        stockTargetPct: 100 - def,
+        goldTargetPct: def * 0.2,
+      });
+    }
     // '13F 클론 + 방어·급락' 모드 — 주식 70% · 금 6% · 대기(SGOV+현금) 24%가 목표다.
     if (state.tuning.mode === 'THIRTEEN_F') {
       const valueOf = (filter: (track: string, ticker: string) => boolean) =>
@@ -55,7 +73,17 @@ export function AllocationGauge() {
       cashValue: waterfall.cash,
       longMaxPct: state.tuning.longMaxPct,
     });
-  }, [allocation, nav, waterfall, prices, state.book.positions, state.book.cash, state.tuning.longMaxPct, state.tuning.mode]);
+  }, [
+    allocation,
+    nav,
+    waterfall,
+    prices,
+    state.book.positions,
+    state.book.cash,
+    state.tuning.longMaxPct,
+    state.tuning.mode,
+    state.tuning.guruDefensePct,
+  ]);
 
   const drift = largestDrift(buckets, 1);
   const driftLabel = drift

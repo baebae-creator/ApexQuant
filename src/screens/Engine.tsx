@@ -15,6 +15,8 @@ import { AnnualBars, SectorBars } from '../components/Charts';
 import { StrategyRules } from '../components/StrategyRules';
 import { SelectionCriteria } from '../components/SelectionCriteria';
 import { ThirteenFCard, ThirteenFBacktestNote } from '../components/ThirteenFCard';
+import { GuruCard } from '../components/GuruCard';
+import { GuruLibrary } from '../components/GuruLibrary';
 
 type ScenarioKind = 'pandemic' | 'long' | 'bounce' | 'overheat' | 'btc';
 const SCENARIOS: ScenarioKind[] = ['pandemic', 'long', 'bounce', 'overheat', 'btc'];
@@ -44,6 +46,7 @@ export function EngineScreen() {
   } = useStore();
   const { t, lang } = useI18n();
   const triple = mode === 'TRIPLE';
+  const guruMode = mode === 'GURU';
   const insets = useSafeInsets();
   const [scenarioKind, setScenarioKind] = useState<ScenarioKind>('pandemic');
   const [result, setResult] = useState<{ kind: ScenarioKind; events: EngineEvent[]; nav: number; cash: number; summary: string[] } | null>(null);
@@ -127,6 +130,10 @@ export function EngineScreen() {
 
       {/* 13F 클론 + 방어·급락 — 그 모드를 고른 동안만 */}
       <ThirteenFCard />
+
+      {/* 구루별 전략 — 고른 구루 카드 + 라이브러리(탐색·비교·선택) */}
+      <GuruCard />
+      <GuruLibrary defaultOpen={guruMode} />
 
       {triple ? (
         <>
@@ -523,9 +530,9 @@ export function EngineScreen() {
         <InfoNote icon="flask" body={`${t('engine.vaccineWindow')} · ${t('engine.yearsSince', { n: yearsSinceLastPandemic().toFixed(1) })} · ${t('engine.vaccinePoolBody')}`} />
       </View>
         </>
-      ) : (
+      ) : mode === 'THIRTEEN_F' ? (
         <ThirteenFBacktestNote />
-      )}
+      ) : null}
     </ScrollView>
   );
 }
