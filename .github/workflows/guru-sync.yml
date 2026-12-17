@@ -1,0 +1,69 @@
+name: guru-sync
+
+# SEC EDGAR guru data (2026-12-17)
+# 1) scripts/sec/fetch_sec_13f.py   -> src/data/gurus13f.generated.json (app reads this)
+# 2) scripts/sec/guru_form4_sync.py -> src/data/form4.generated.json    (app reads this)
+# 3) scripts/sec/sync_gate.sh       -> commit only when filings really changed
+# 4) scripts/backtest/guru_clones.py -> src/data/guruBacktests.generated.json
+# 5) scripts/sec/sync_commit.sh     -> commit data + backtests (no diff => no commit, no APK rebuild)
+
+permissions:
+  contents: write
+
+on:
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: guru-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install python deps
+        run: pip install --no-cache-dir pandas numpy
+
+      - name: Sync SEC 13F / 13D (app data)
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python3 scripts/sec/fetch_sec_13f.py
+
+      - name: Sync SEC Form 4 (app data)
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python3 scripts/sec/guru_form4_sync.py
+
+      - name: Did the filings actually change?
+        id: gate
+        run: bash scripts/sec/sync_gate.sh
+
+      - name: Rebuild clone backtests
+        if: steps.gate.outputs.changed == '1'
+        run: python3 scripts/backtest/guru_clones.py
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Commit refreshed data
+        if: steps.gate.outputs.changed == '1'
+        run: bash scripts/sec/sync_commit.sh
