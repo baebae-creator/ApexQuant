@@ -178,25 +178,58 @@ test('구루: 실사 사진 파일이 실제로 있고, 없는 구루는 폴백 
   for (const p of missing.slice(0, 5)) assert.ok(p.name.ko.length > 0);
 });
 
-test('구루: 백테스트가 있는 북은 100% 순수 수치를, 없는 북은 13F 수익률을 갖는다', () => {
+test('구루: 모든 13F·컨센서스·13D 북에 장기 백테스트가 있고, 개별 내부자만 없다', () => {
   assert.ok(GURU_BACKTESTS.start < GURU_BACKTESTS.end);
   assert.ok(GURU_BACKTESTS.spy, 'S&P 500 비교값');
+  assert.ok(GURU_BACKTESTS.end > '2026-12-01', `백테스트 끝 ${GURU_BACKTESTS.end}`);
+
+  // 13F 구루 전원 + 컨센서스 + 행동주의 13D + 내부자 매수 합성 북 — 실측 백테스트가 있다.
   const funds = GURU_PROFILES.filter((p) => p.kind === '13F');
   const withBt = funds.filter((p) => p.bt?.pure);
-  const withoutBt = funds.filter((p) => !p.bt?.pure);
-  assert.ok(withBt.length >= 14, `백테스트 있는 북 ${withBt.length}`);
-  assert.ok(withoutBt.length > 0, '백테스트 없이 13F 수익률로 보여 줄 북도 있어야 한다');
-  for (const p of withoutBt.slice(0, 10)) {
-    // 백테스트가 없으면 13F 보유 수익률이 있어야 화면이 빈 카드가 되지 않는다.
-    assert.ok(p.return13f === null || Number.isFinite(p.return13f.oneYear), `${p.id} 참고 수익률 없음`);
+  assert.equal(withBt.length, funds.length, `백테스트 있는 13F ${withBt.length}/${funds.length}`);
+  for (const id of ['consensus', 'activist', 'insider']) {
+    const p = GURU_PROFILES.find((x) => x.id === id);
+    assert.ok(p, `${id} 프로필 없음`);
+    assert.ok(p!.bt?.pure, `${id} 백테스트 없음`);
   }
-  for (const p of withBt) {
-    const run = p.bt!.pure!;
-    assert.ok(Number.isFinite(run.cagrPct));
-    assert.ok(run.mddPct <= 0);
-    assert.ok(run.years > 5);
+
+  for (const p of GURU_PROFILES) {
+    const run = p.bt?.pure;
+    if (!run) continue;
+    assert.ok(Number.isFinite(run.cagrPct), `${p.id} cagr`);
+    assert.ok(Number.isFinite(run.sharpe), `${p.id} sharpe`);
+    assert.ok(run.mddPct <= 0, `${p.id} mdd ${run.mddPct}`);
+    assert.ok(run.years > 10, `${p.id} 기간 ${run.years}`);
+    assert.ok(Object.keys(run.annual).length >= 10, `${p.id} 연도별 ${Object.keys(run.annual).length}`);
+    assert.ok(Object.keys(run.weights).length > 0 && Object.keys(run.weights).length <= CLONE_TOP_N, `${p.id} 종목 수`);
   }
+
+  // 개별 Form 4 내부자(40명)는 한 사람의 최근 거래라 백테스트하지 않는다 — 정직하게 미제공.
+  const solo = GURU_PROFILES.filter((p) => p.kind === 'INSIDER' && p.id !== 'insider');
+  assert.ok(solo.length >= 40, `개별 내부자 ${solo.length}`);
+  for (const p of solo) assert.equal(p.bt?.pure, undefined, `${p.id} 는 백테스트가 없어야 한다`);
+
   assert.match(GURU_BACKTESTS.note, /사후 편향|look-ahead/);
+});
+
+test('구루: 백테스트 북의 종목·비중이 앱이 실제로 따라가는 목표와 같다', () => {
+  let checked = 0;
+  for (const p of GURU_PROFILES) {
+    const run = p.bt?.pure;
+    if (!run) continue;
+    const targets = guruTargets(p, 100);
+    const a = Object.keys(run.weights).sort();
+    const b = targets.map((t) => t.ticker).sort();
+    assert.deepEqual(a, b, `${p.id} 종목 불일치`);
+    for (const t of targets) {
+      assert.ok(
+        Math.abs(run.weights[t.ticker] - t.weight) < 1e-3,
+        `${p.id} ${t.ticker} 비중 ${run.weights[t.ticker]} vs ${t.weight}`,
+      );
+    }
+    checked += 1;
+  }
+  assert.ok(checked >= 80, `검증한 북 ${checked}`);
 });
 
 test('구루: 6분기 이력과 예상 평단가·괴리율이 채워져 있다', () => {

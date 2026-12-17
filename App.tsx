@@ -12,6 +12,7 @@ import { Icon, type IconName } from './src/components/Icon';
 import { Onboarding } from './src/components/Onboarding';
 import { ProModal } from './src/components/ProModal';
 import { OrderConfirmModal, Toast } from './src/components/Overlays';
+import { GuruSwitchModal } from './src/components/GuruSwitchModal';
 import { StockDetailModal } from './src/components/StockDetail';
 import { HomeScreen } from './src/screens/Home';
 import { EngineScreen } from './src/screens/Engine';
@@ -101,6 +102,7 @@ function Shell() {
         </View>
         <ProModal />
         <OrderConfirmModal />
+        <GuruSwitchModal />
         <StockDetailModal />
         <Toast />
       </View>

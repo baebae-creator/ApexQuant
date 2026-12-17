@@ -6,7 +6,8 @@
  *     직전 분기 대비 증감·6분기 비중 추이·예상 평단가(estAvg)·현재가 괴리(premiumPct)·분기 이력·13F 수익률.
  *     `fresh13d`(최근 13D/13G 80건), `consensus`(여러 구루가 같이 담은 종목), `overlap`(종목별 보유 구루).
  *   `form4.generated.json` — Form 4 내부자 40명(거래 내역 코드 P 매수·S 매도 등).
- *   `guruBacktests.generated.json` — 핵심 20개 북의 2015~2026 클론 백테스트(사후 편향 고지와 함께 쓴다).
+ *   `guruBacktests.generated.json` — **모든 북**의 2015~2026 클론 백테스트
+ *     (13F 81명 + 컨센서스 + 행동주의 13D + 내부자 매수, 사후 편향 고지와 함께 쓴다).
  *   세 파일은 구루픽 파이프라인/SEC 동기화가 갱신한다.
  *
  * ■ 이 파일이 하는 일
@@ -18,7 +19,9 @@
  *   · 13F 는 분기 말 기준이고 공시까지 최대 45일 걸린다 — 지금 화면의 종목은 이미 바뀌었을 수 있다.
  *   · 상위 N종목을 100%로 재정규화한다. 원래 그 종목들이 북에서 차지하던 비중(coveragePct)을 카드에 적는다.
  *   · 클론 백테스트는 '지금의 13F 를 과거에 미리 알았다'고 가정한다(사후 편향·생존 편향).
- *     핵심 20개 북만 계산돼 있고, 나머지는 13F 보유의 실제 가격 수익률(`return13f`)을 참고로 보여 준다.
+ *     모든 북(13F 81명 + 컨센서스·13D·내부자)에 실측값이 있고, 개별 Form 4 내부자만
+ *     백테스트가 없다(한 사람의 최근 거래는 포트폴리오가 아니다) — 그 경우 13F 보유의 실제 가격
+ *     수익률(`return13f`)을 참고로 보여 준다.
  */
 import gurusJson from './gurus13f.generated.json';
 import form4Json from './form4.generated.json';
@@ -475,6 +478,8 @@ function buildConsensus(): GuruProfile | null {
       weightPct: weight,
       note: `${c.buyerCount}`,
     })),
+    // 합성 북도 실측 백테스트가 있다(scripts/backtest/guru_clones.py 의 `consensus`).
+    bt: GURU_BACKTESTS.books.consensus,
     stale: false,
     warnings: [],
     rank: 0,
@@ -552,6 +557,8 @@ function buildActivist(): GuruProfile | null {
       weightPct: weight,
       note: `${f.form} · ${f.filedDate}${f.percent ? ` · ${f.percent.toFixed(1)}%` : ''}`,
     })),
+    // 합성 북도 실측 백테스트가 있다(scripts/backtest/guru_clones.py 의 `activist`).
+    bt: GURU_BACKTESTS.books.activist,
     stale: false,
     warnings: [],
     rank: 0,
@@ -616,6 +623,8 @@ function buildInsiderBuys(): GuruProfile | null {
       lastDate: v.lastDate,
       valueUsd: v.valueUsd,
     })),
+    // 합성 북도 실측 백테스트가 있다(scripts/backtest/guru_clones.py 의 `insider`).
+    bt: GURU_BACKTESTS.books.insider,
     stale: false,
     warnings: [],
     rank: 0,
@@ -639,8 +648,7 @@ export function guruById(id: string): GuruProfile {
 /**
  * 투자 비중 선택지(%) — 내 전체 자금 중 몇 %를 이 구루 전략에 넣을지.
  * 나머지는 SGOV·GLD 같은 상품을 사지 않고 **순수 현금(USD)** 으로 둔다(2026-12-17 사용자 지시).
- */
-export const GURU_ALLOCATION_CHOICES = [25, 50, 75, 100] as const;
+ */export const GURU_ALLOCATION_CHOICES = [25, 50, 75, 100] as const;
 export const DEFAULT_GURU_ALLOCATION = 100;
 export const GURU_ALLOCATION_MIN = 5;
 export const GURU_ALLOCATION_MAX = 100;

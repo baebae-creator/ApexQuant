@@ -52,7 +52,8 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const up = todayPnl >= 0;
   const hist = state.book.navHistory.map((p) => p.v);
   const lastScan = state.scan?.at ?? null;
-  const empty = state.book.positions.length === 0;
+  // 0주·0달러 유령 줄은 보유로 치지 않는다(전량 매도 뒤에도 '수량 0.00' 줄이 남지 않게).
+  const empty = positionRows.length === 0;
   // 관심 종목 = 이 구루의 상위 종목(북 그대로).
   const bookSymbols = guru.holdings.map((h) => h.ticker).slice(0, 12);
 

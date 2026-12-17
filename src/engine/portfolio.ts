@@ -58,6 +58,32 @@ export function round4(v: number): number {
 }
 
 // ---------------------------------------------------------------------------
+// 유령 포지션 정리 — 2026-12-17 사용자 신고
+// ---------------------------------------------------------------------------
+/**
+ * 전량 매도 뒤 부동소수점 잔여 주식(1e-12주)이 남아 홈 화면에 `수량 0.00 · $0.00` 줄이
+ * 계속 보이는 문제가 있었다. 그런 줄은 보유가 아니므로 즉시 지운다.
+ *
+ * · POSITION_EPS_SHARES — 이보다 적은 주식 수는 '0주'로 본다.
+ * · POSITION_MIN_VALUE_USD — 평가액이 1센트 이하인 줄도 '0주'로 본다.
+ */
+export const POSITION_EPS_SHARES = 1e-6;
+export const POSITION_MIN_VALUE_USD = 0.01;
+
+/** 보유가 아닌 줄(0주 또는 평가액 1센트 이하)인가. price 를 주면 그 가격으로 평가한다. */
+export function isGhostPosition(p: Position, price?: number): boolean {
+  const shares = Number(p?.shares) || 0;
+  if (!(shares > POSITION_EPS_SHARES)) return true;
+  const px = Number(price ?? p?.entryPrice) || 0;
+  return shares * px <= POSITION_MIN_VALUE_USD;
+}
+
+/** 0주·0달러 줄을 지운다. prices 가 없으면 평단가로 평가한다. */
+export function prunePositions(positions: Position[], prices: Record<string, number> = {}): Position[] {
+  return positions.filter((p) => !isGhostPosition(p, prices[p.ticker]));
+}
+
+// ---------------------------------------------------------------------------
 // 포지션 합산 — 같은 (종목, 트랙) 은 한 줄로
 // ---------------------------------------------------------------------------
 export type PositionKey = `${string}::${Track}`;
@@ -130,6 +156,7 @@ export function applyPaperBuy(positions: Position[], input: PaperBuyInput): Posi
   const price = Number(input.price);
   const funded = Number(input.funded);
   if (!(price > 0) || !(funded > 0)) return positions.map((p) => ({ ...p }));
+  positions = prunePositions(positions);
   const shares = funded / price;
   const idx = positions.findIndex((p) => p.ticker === input.ticker && p.track === input.track);
   if (idx >= 0) {

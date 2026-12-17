@@ -5,6 +5,7 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import {
   CLONE_TOP_N,
+  GURU_BACKTESTS,
   GURU_KINDS,
   GURU_PROFILES,
   cloneHoldings,
@@ -17,16 +18,18 @@ import {
   type GuruProfile,
 } from '../data/gurus';
 import { fmtMoney } from '../lib/format';
+import { allocationRun } from '../lib/backtestView';
 import { Card, Divider, Pill } from './UI';
 import { Icon } from './Icon';
 import { GuruAvatar } from './GuruAvatar';
 import { Sparkline } from './Charts';
 
-type SortKey = 'SIZE' | 'RECENT' | 'NAME';
+type SortKey = 'CAGR' | 'SHARPE' | 'SIZE' | 'RECENT' | 'NAME';
 const PAGE = 20;
 
 const pct1 = (v: number) => `${v.toFixed(1)}%`;
 const signedPct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+const signedPct2 = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
 
 const CHANGE_TONE: Record<string, 'green' | 'red' | 'neutral' | 'blue'> = {
   increase: 'green',
@@ -39,26 +42,32 @@ const CHANGE_TONE: Record<string, 'green' | 'red' | 'neutral' | 'blue'> = {
  * 구루 전략 라이브러리 — 구루픽(gurufollow)과 같은 실사 사진 + 전체 포트폴리오.
  *
  * · 종류 칩(13F · 행동주의 13D · 내부자 Form 4 · 컨센서스) + 검색(이름·펀드·티커·발행사)
- * · 정렬 — 13F 금액 / 최신 공시 / 이름
- * · 따라가기 → store.setGuru (다음 스캔에서 상위 15종목을 투자 비중만큼 재조정)
+ * · 정렬 — 백테스트 CAGR(기본) · 샤프 · 13F 금액 · 최신 공시 · 이름
+ * · 카드마다 **장기 백테스트(2015~2026 CAGR·MDD·샤프)** 를 바로 보여 준다(내 투자 비중 환산 포함).
+ * · 따라가기 → store.requestGuru — 기존 보유 중 새 북에 없는 종목은 매도 동의 확인 창을 거친다.
  * · 자세히 → 그 구루의 **전체 보유**(비중·13F 금액·증감·예상 평단가·괴리율·6분기 추이)와
  *   13D 공시·Form 4 거래·6분기 13F 이력·13F 수익률
  * · 비교 — 2~3명의 규모·집중도·수익률·겹치는 종목
  */
 export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { t, lang } = useI18n();
-  const { guruId, setGuru } = useStore();
+  const { guruId, requestGuru, allocationPct } = useStore();
   const [open, setOpen] = useState(defaultOpen);
   const [kind, setKind] = useState<GuruKind | 'ALL'>('ALL');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<SortKey>('SIZE');
+  const [sort, setSort] = useState<SortKey>('CAGR');
   const [compare, setCompare] = useState<string[]>([]);
   const [detail, setDetail] = useState<string | null>(null);
 
   const rows = useMemo(() => {
     const list = searchGurus(q, kind);
     const sorted = [...list];
-    if (sort === 'SIZE') sorted.sort((a, b) => b.totalValueUsd - a.totalValueUsd);
+    // 백테스트가 없는 북(개별 내부자)은 항상 뒤로 — 숫자가 있는 북부터 보여 준다.
+    const cagr = (p: GuruProfile) => p.bt?.pure?.cagrPct ?? Number.NEGATIVE_INFINITY;
+    const sharpe = (p: GuruProfile) => p.bt?.pure?.sharpe ?? Number.NEGATIVE_INFINITY;
+    if (sort === 'CAGR') sorted.sort((a, b) => cagr(b) - cagr(a));
+    else if (sort === 'SHARPE') sorted.sort((a, b) => sharpe(b) - sharpe(a));
+    else if (sort === 'SIZE') sorted.sort((a, b) => b.totalValueUsd - a.totalValueUsd);
     else if (sort === 'RECENT') sorted.sort((a, b) => Date.parse(b.filedAt ?? '1970-01-01') - Date.parse(a.filedAt ?? '1970-01-01'));
     else sorted.sort((a, b) => pickBi(a.name, lang).localeCompare(pickBi(b.name, lang)));
     return sorted;
@@ -121,9 +130,11 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
             ))}
           </View>
 
-          {/* 정렬 */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
+          {/* 정렬 — 백테스트 성과순이 기본 */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             <Text style={[T.meta, { fontSize: 9.5 }]}>SORT</Text>
+            <Chip label={t('guru.sortCagr')} on={sort === 'CAGR'} onPress={() => setSort('CAGR')} small />
+            <Chip label={t('guru.sortSharpe')} on={sort === 'SHARPE'} onPress={() => setSort('SHARPE')} small />
             <Chip label={t('guru.sortSize')} on={sort === 'SIZE'} onPress={() => setSort('SIZE')} small />
             <Chip label={t('guru.sortRecent')} on={sort === 'RECENT'} onPress={() => setSort('RECENT')} small />
             <Chip label={t('guru.sortName')} on={sort === 'NAME'} onPress={() => setSort('NAME')} small />
@@ -139,10 +150,11 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
                 <GuruRow
                   key={p.id}
                   p={p}
+                  allocPct={allocationPct}
                   active={active(p)}
                   inCompare={compare.includes(p.id)}
                   open={detail === p.id}
-                  onFollow={() => setGuru(p.id)}
+                  onFollow={() => requestGuru(p.id)}
                   onCompare={() => toggleCompare(p.id)}
                   onDetail={() => setDetail((v) => (v === p.id ? null : p.id))}
                 />
@@ -177,6 +189,7 @@ function Chip({ label, on, onPress, small }: { label: string; on: boolean; onPre
 
 function GuruRow({
   p,
+  allocPct,
   active,
   inCompare,
   open,
@@ -185,6 +198,7 @@ function GuruRow({
   onDetail,
 }: {
   p: GuruProfile;
+  allocPct: number;
   active: boolean;
   inCompare: boolean;
   open: boolean;
@@ -194,6 +208,8 @@ function GuruRow({
 }) {
   const { t, lang } = useI18n();
   const top = p.holdings.slice(0, 3);
+  const run = p.bt?.pure;
+  const mine = useMemo(() => allocationRun(p.bt?.pure, allocPct), [p.bt?.pure, allocPct]);
   return (
     <View style={[styles.row, active && { borderColor: C.greenLine, backgroundColor: C.greenBg }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
@@ -226,6 +242,53 @@ function GuruRow({
         <Pill label={t('guru.coverage', { pct: p.coveragePct.toFixed(1) })} tone="outline" size="xs" />
         {p.return13f ? <Pill label={`1Y ${signedPct(p.return13f.oneYear)}`} tone={p.return13f.oneYear >= 0 ? 'green' : 'red'} size="xs" /> : null}
       </View>
+
+      {/* 장기 백테스트 — 고를 때 바로 보이는 숫자 (2015~2026) */}
+      <View style={styles.btStrip}>
+        {run ? (
+          <>
+            <Text style={[T.micro, { fontSize: 8, color: C.textFaint, letterSpacing: 0.6 }]}>BT</Text>
+            <View style={styles.btCell}>
+              <Text style={[styles.btLabel]}>{t('guru.btCagr')}</Text>
+              <Text style={[styles.btValue, { color: run.cagrPct >= 0 ? C.greenBright : C.redBright }]} numberOfLines={1}>
+                {signedPct2(run.cagrPct)}
+              </Text>
+            </View>
+            <View style={styles.btCell}>
+              <Text style={[styles.btLabel]}>{t('guru.btMdd')}</Text>
+              <Text style={[styles.btValue, { color: C.redBright }]} numberOfLines={1}>
+                {run.mddPct.toFixed(1)}%
+              </Text>
+            </View>
+            <View style={styles.btCell}>
+              <Text style={[styles.btLabel]}>{t('guru.btSharpe')}</Text>
+              <Text style={[styles.btValue, { color: C.textSub }]} numberOfLines={1}>
+                {run.sharpe.toFixed(2)}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }} />
+            <Text style={[T.meta, { fontSize: 8, color: C.textFaint }]} numberOfLines={1}>
+              {t('guru.btYears', { n: Math.round(run.years) })}
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={[T.micro, { fontSize: 8, color: C.textFaint, letterSpacing: 0.6 }]}>BT</Text>
+            <Text style={[T.meta, { fontSize: 9.5, color: C.textFaint, flex: 1 }]} numberOfLines={1}>
+              {t('guru.btMissing')}
+            </Text>
+          </>
+        )}
+      </View>
+      {run && allocPct !== 100 && mine ? (
+        <Text style={[T.meta, { fontSize: 8.5, marginTop: 3, color: C.blueBright }]} numberOfLines={1}>
+          {t('guru.btMineLine', {
+            pct: allocPct,
+            cagr: signedPct2(mine.cagrPct),
+            mdd: `${mine.mddPct.toFixed(1)}%`,
+          })}
+        </Text>
+      ) : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
         <Pressable
@@ -411,10 +474,18 @@ function GuruDetail({ p }: { p: GuruProfile }) {
       {p.bt?.pure ? (
         <View style={{ marginTop: 8 }}>
           <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.backtest').toUpperCase()}</Text>
-          <Text style={[T.meta, { fontSize: 9.5, marginTop: 3 }]} numberOfLines={1}>
-            {t('guru.btPure')} +{p.bt.pure.cagrPct.toFixed(2)}% · {t('guru.btMdd')} {p.bt.pure.mddPct.toFixed(1)}% ·{' '}
-            {t('guru.btSharpe')} {p.bt.pure.sharpe.toFixed(2)}
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 3 }]} numberOfLines={2}>
+            {t('guru.btPure')} {signedPct2(p.bt.pure.cagrPct)} · {t('guru.btMdd')} {p.bt.pure.mddPct.toFixed(1)}% ·{' '}
+            {t('guru.btSharpe')} {p.bt.pure.sharpe.toFixed(2)} · {t('guru.btYears', { n: Math.round(p.bt.pure.years) })}
           </Text>
+          {GURU_BACKTESTS.spy ? (
+            <Text style={[T.meta, { fontSize: 9, marginTop: 2, color: C.textFaint }]} numberOfLines={1}>
+              {t('guru.btSpy', {
+                cagr: GURU_BACKTESTS.spy.cagrPct.toFixed(2),
+                mdd: GURU_BACKTESTS.spy.mddPct.toFixed(2),
+              })}
+            </Text>
+          ) : null}
         </View>
       ) : (
         <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 8, color: C.textFaint }]} numberOfLines={2}>
@@ -540,6 +611,7 @@ function ComparePanel({ ids, onClear }: { ids: string[]; onClear: () => void }) 
     { key: 'guru.return1y', value: (p) => (p.return13f ? signedPct(p.return13f.oneYear) : '—') },
     { key: 'guru.rowCagr', value: (p) => (p.bt?.pure ? `+${p.bt.pure.cagrPct.toFixed(1)}%` : '—') },
     { key: 'guru.rowMdd', value: (p) => (p.bt?.pure ? `${p.bt.pure.mddPct.toFixed(1)}%` : '—') },
+    { key: 'guru.rowSharpe', value: (p) => (p.bt?.pure ? p.bt.pure.sharpe.toFixed(2) : '—') },
     { key: 'guru.rowHistory', value: (p) => (p.history ? `${p.history.cagrPct.toFixed(1)}%` : '—') },
   ];
   return (
@@ -656,6 +728,19 @@ const styles = StyleSheet.create({
   },
   holdingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2.5 },
   holdBlock: { paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.04)' },
+  btStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 7,
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: C.surfaceAlt,
+  },
+  btCell: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
+  btLabel: { fontSize: 8, fontWeight: '700', letterSpacing: 0.3, color: C.textFaint },
+  btValue: { fontSize: 11.5, fontWeight: '700' },
   compare: {
     marginTop: 10,
     padding: 10,

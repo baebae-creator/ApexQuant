@@ -28,6 +28,7 @@ import {
   isDriftOrder,
   mergeDuplicatePositions,
   portfolioValue,
+  prunePositions,
   round2,
   type Position,
   type Track,
@@ -60,6 +61,7 @@ import {
   normalizeGuruId,
   type GuruProfile,
 } from './data/gurus';
+import { planGuruSwitch, type GuruSwitchPlan } from './lib/guruSwitch';
 import {
   applyGuruSignal,
   guruNav,
@@ -76,6 +78,9 @@ const QA_OFFLINE = typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_QA
 
 export type Tab = 'home' | 'engine' | 'broker' | 'settings';
 export type ProReason = 'general' | 'broker' | 'signals';
+
+/** 구루 전환 확인 창의 계획 — 계산은 `src/lib/guruSwitch.ts`(순수 함수, 단위 테스트). */
+export type { GuruSwitchPlan, GuruSwitchSell } from './lib/guruSwitch';
 
 export interface StrategyTuning {
   /** 따라가는 구루 id (src/data/gurus.ts). */
@@ -258,21 +263,23 @@ function sanitize(raw: Partial<Persisted> | null): Persisted {
       startCash: Number.isFinite(book.startCash) ? Number(book.startCash) : base.book.startCash,
       hwm: Number.isFinite(book.hwm) ? Number(book.hwm) : base.book.hwm,
       positions: Array.isArray(book.positions)
-        ? mergeDuplicatePositions(
-            book.positions.map((p, i) => ({
-              id: p.id ?? `pos_loaded_${i}`,
-              // 옛 모드(트리플·13F) 포지션은 구루 트랙으로 옮긴다 — 다음 스캔에서
-              // 그 구루의 북에 없으면 매도돼 현금이 되고, 있으면 그 비중으로 다시 맞춘다.
-              track: 'GURU_CLONE' as Track,
-              ticker: p.ticker,
-              assetClass: p.assetClass,
-              sector: p.sector ?? 'GENERAL',
-              shares: Number(p.shares) || 0,
-              entryPrice: Number(p.entryPrice) || 0,
-              stopLow: Number(p.stopLow) || 0,
-              trancheStep: Number(p.trancheStep) || 1,
-              openedAt: typeof p.openedAt === 'string' ? p.openedAt : undefined,
-            })),
+        ? prunePositions(
+            mergeDuplicatePositions(
+              book.positions.map((p, i) => ({
+                id: p.id ?? `pos_loaded_${i}`,
+                // 옛 모드(트리플·13F) 포지션은 구루 트랙으로 옮긴다 — 다음 스캔에서
+                // 그 구루의 북에 없으면 매도돼 현금이 되고, 있으면 그 비중으로 다시 맞춘다.
+                track: 'GURU_CLONE' as Track,
+                ticker: p.ticker,
+                assetClass: p.assetClass,
+                sector: p.sector ?? 'GENERAL',
+                shares: Number(p.shares) || 0,
+                entryPrice: Number(p.entryPrice) || 0,
+                stopLow: Number(p.stopLow) || 0,
+                trancheStep: Number(p.trancheStep) || 1,
+                openedAt: typeof p.openedAt === 'string' ? p.openedAt : undefined,
+              })),
+            ),
           )
         : [],
       navHistory: Array.isArray(book.navHistory) && book.navHistory.length ? book.navHistory.slice(-200) : base.book.navHistory,
@@ -296,6 +303,8 @@ interface StoreValue {
   proModal: ProReason | null;
   toast: string | null;
   pendingOrder: { intent: OrderIntent; result?: OrderResult } | null;
+  /** 구루 전환 확인 대기 — 매도 대상이 있을 때만 채워진다. */
+  pendingGuruSwitch: GuruSwitchPlan | null;
   usdKrw: number;
   openPro: (reason?: ProReason) => void;
   closePro: () => void;
@@ -307,6 +316,15 @@ interface StoreValue {
   setPro: (v: boolean) => void;
   /** 따라갈 구루 선택 — 다음 스캔에서 모의 계좌가 그 북으로 재조정된다. */
   setGuru: (id: string) => void;
+  /**
+   * 구루 '따라가기' — 기존 보유 중 새 구루에 없는 종목이 있으면 확인 창(매도 동의)을 띄우고,
+   * 없으면 바로 전환한 뒤 한 번 스캔한다.
+   */
+  requestGuru: (id: string) => void;
+  /** 확인 창에서 매도 동의 후 전환 — 즉시 스캔·집행해 보유를 새 북으로 바꾼다. */
+  confirmGuruSwitch: () => Promise<void>;
+  /** 확인 창 닫기 — 구루는 바꾸지 않는다. */
+  cancelGuruSwitch: () => void;
   /** 투자 비중(%) — 내 자금 중 이 전략에 넣는 비율. */
   setAllocation: (pct: number) => void;
   guru: GuruProfile;
@@ -317,7 +335,7 @@ interface StoreValue {
   detailTicker: string | null;
   openDetail: (ticker: string) => void;
   closeDetail: () => void;
-  scan: (force?: boolean) => Promise<void>;
+  scan: (force?: boolean, opts?: { execute?: boolean }) => Promise<number>;
   refreshQuotes: () => Promise<void>;
   executeSignal: (id: string) => Promise<void>;
   executeAll: () => Promise<void>;
@@ -368,8 +386,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [proModal, setProModal] = useState<ProReason | null>(null);
   const [toast, setToastState] = useState<string | null>(null);
   const [pendingOrder, setPendingOrder] = useState<{ intent: OrderIntent; result?: OrderResult } | null>(null);
+  const [pendingGuruSwitch, setPendingGuruSwitch] = useState<GuruSwitchPlan | null>(null);
   const [detailTicker, setDetailTicker] = useState<string | null>(null);
   const quoteBusy = useRef(false);
+  /** 스캔 중복 실행 방지 — state(scanning)는 비동기라 확인 창에서 쓰기 어렵다. */
+  const scanBusy = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mirrorRef = useRef<(signal: SignalItem, notional: number) => Promise<void>>(async () => undefined);
 
@@ -565,12 +586,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   /**
    * 구루 스캔 — 고른 구루의 목표 비중(투자 비중 반영)과 지금 계좌를 비교해
    * 청산 → 매도 → 매수 순서의 시그널을 만든다. 자동 집행이 켜져 있으면 즉시 반영한다.
+   *
+   * opts.execute — 사용자가 구루 전환 확인 창에서 매도·전환에 **직접 동의**한 경우.
+   *   자동 집행 설정과 상관없이 즉시 집행하고, 같은 날 이미 낸 시그널 중복 제한을 건너뛰며
+   *   이전 구루의 대기 시그널은 모두 닫는다(나중에 눌러 옛 북을 다시 사는 일이 없게).
+   * 반환값: 이번 스캔에서 집행한 시그널 건수.
    */
   const scan = useCallback(
-    async (force = false) => {
-      if (scanning) return;
+    async (force = false, opts?: { execute?: boolean }) => {
+      if (scanBusy.current) return 0;
+      scanBusy.current = true;
       setScanning(true);
       setScanError(null);
+      let executedCount = 0;
       try {
         const current = marketRef.current;
         const m =
@@ -603,12 +631,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         const todayKeys = new Set(prev.signals.filter((s) => s.day === today).map((s) => s.key));
         const fresh: SignalItem[] = plan.signals
-          .filter((s) => !todayKeys.has(signalKey({ track: s.track, ticker: s.ticker, action: s.action }, today)))
+          .filter((s) => opts?.execute || !todayKeys.has(signalKey({ track: s.track, ticker: s.ticker, action: s.action }, today)))
           .map((s, i) => toGuruSignalItem(s, today, now.getTime() + i));
 
         let book = prev.book;
         const executedNow: SignalItem[] = [];
-        if (prev.autoExecute && fresh.length) {
+        if ((prev.autoExecute || opts?.execute) && fresh.length) {
           let live = { cash: prev.book.cash, positions: prev.book.positions };
           const newTrades: TradeRecord[] = [];
           for (const s of fresh) {
@@ -640,7 +668,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             book = {
               ...prev.book,
               cash: live.cash,
-              positions: live.positions,
+              positions: prunePositions(live.positions, priceMap),
               hwm: Math.max(prev.book.hwm, navNow),
               trades: [...prev.book.trades, ...newTrades].slice(-200),
               navHistory: appendNav(prev.book.navHistory, navNow),
@@ -649,7 +677,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
 
         const carried = prev.signals.map((s) =>
-          s.status === 'pending' && s.day !== today ? { ...s, status: 'dismissed' as const } : s,
+          s.status === 'pending' && (opts?.execute || s.day !== today)
+            ? { ...s, status: 'dismissed' as const }
+            : s,
         );
         const mergedSignals = [...executedNow, ...fresh.filter((f) => !executedNow.some((e) => e.key === f.key)), ...carried]
           .filter((s, i, arr) => arr.findIndex((x) => x.id === s.id) === i)
@@ -669,6 +699,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
         update((cur) => ({ ...cur, book, signals: mergedSignals, scan: info }));
 
+        executedCount = executedNow.length;
         if (executedNow.length) {
           setToast(
             prev.lang === 'ko'
@@ -687,10 +718,70 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } finally {
         setScanning(false);
         setMarketProgress(null);
+        scanBusy.current = false;
       }
+      return executedCount;
     },
     [applyMarket, scanning, setToast, update],
   );
+
+  /**
+   * 구루 '따라가기' — 2026-12-17 사용자 요구.
+   *
+   * · 지금 보유 중 새 구루 북에 없는 종목이 있으면 **바로 바꾸지 않고** 확인 창을 띄운다
+   *   (매도 목록·금액 + '기존 보유 매도 동의' 체크).
+   * · 매도할 게 없으면(빈 계좌·종목이 모두 새 북에 있음) 바로 전환하고 한 번 스캔한다.
+   * · 확인 창에서 동의하고 누르면 전환 + 즉시 스캔·집행까지 이어져 홈 보유가 바로 바뀐다.
+   */
+  const requestGuru = useCallback(
+    (id: string) => {
+      const nextId = GURU_IDS.includes(normalizeGuruId(id)) ? normalizeGuruId(id) : DEFAULT_GURU_ID;
+      const cur = stateRef.current;
+      if (nextId === cur.tuning.guruId) return;
+      const prices = pricesOf(marketRef.current);
+      const plan = planGuruSwitch({
+        fromId: cur.tuning.guruId,
+        toId: nextId,
+        positions: cur.book.positions,
+        prices,
+        allocPct: cur.tuning.guruAllocationPct,
+        nav: portfolioValue(cur.book.cash, cur.book.positions, prices),
+      });
+
+      if (!plan.sells.length) {
+        // 매도가 없으니 동의를 받을 것이 없다 — 바로 전환하고 한 번 스캔한다.
+        update((p) => ({ ...p, tuning: { ...p.tuning, guruId: nextId }, scan: null }));
+        setToast('guru.switchedNoSell');
+        void scan(false);
+        return;
+      }
+
+      setPendingGuruSwitch(plan);
+    },
+    [scan, setToast, update],
+  );
+
+  const confirmGuruSwitch = useCallback(async () => {
+    const plan = pendingGuruSwitch;
+    if (!plan) return;
+    setPendingGuruSwitch(null);
+    update((p) => ({ ...p, tuning: { ...p.tuning, guruId: plan.toId }, scan: null }));
+    // 다른 스캔이 돌고 있으면 끝날 때까지 잠깐 기다린다(그 스캔은 옛 구루 기준이다).
+    for (let i = 0; i < 8 && scanBusy.current; i += 1) {
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    // 새 구루 종목·기존 보유 시세를 새로 받아, 매도 → 매수까지 즉시 집행한다.
+    const n = await scan(true, { execute: true });
+    if (n > 0) {
+      setToast(
+        stateRef.current.lang === 'ko'
+          ? `구루를 바꾸고 ${n}건 집행했습니다`
+          : `Switched guru · ${n} order(s) executed`,
+      );
+    }
+  }, [pendingGuruSwitch, scan, setToast, update]);
+
+  const cancelGuruSwitch = useCallback(() => setPendingGuruSwitch(null), []);
 
   const dismissSignal = useCallback(
     (id: string) =>
@@ -1044,7 +1135,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const positionRows = useMemo(
     () =>
-      state.book.positions.map((position) => {
+      // 0주·0달러 유령 줄은 화면에 올리지 않는다(저장본·매도 잔여 주식 대비 2차 방어).
+      prunePositions(state.book.positions, prices).map((position) => {
         const price = prices[position.ticker] ?? position.entryPrice;
         const value = position.shares * price;
         const pnlPct = position.entryPrice > 0 ? ((price - position.entryPrice) / position.entryPrice) * 100 : 0;
@@ -1076,6 +1168,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     replayOnboarding,
     setPro,
     setGuru,
+    requestGuru,
+    confirmGuruSwitch,
+    cancelGuruSwitch,
+    pendingGuruSwitch,
     setAllocation,
     guru: guruById(state.tuning.guruId),
     guruId: state.tuning.guruId,

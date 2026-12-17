@@ -18,7 +18,17 @@
  *
  * 정직한 표기: 13F 는 분기 말 기준이고 공시까지 최대 45일 걸린다. 카드에 기준일을 같이 띄운다.
  */
-import { MIN_ORDER_USD, applyPaperBuy, round2, round4, positionValueOf, type AssetClass, type Position } from './portfolio';
+import {
+  MIN_ORDER_USD,
+  POSITION_EPS_SHARES,
+  applyPaperBuy,
+  prunePositions,
+  round2,
+  round4,
+  positionValueOf,
+  type AssetClass,
+  type Position,
+} from './portfolio';
 import { guruAssetClassOf, guruSectorOf, type GuruTarget } from '../data/gurus';
 
 export type GuruTrack = 'GURU_CLONE';
@@ -150,10 +160,11 @@ export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruAppl
       const remain = (Number(p.shares) || 0) - sellShares;
       proceeds += take;
       left -= take;
-      if (remain > 1e-8) kept.push({ ...p, shares: remain });
+      // 전량 매도 뒤 남는 부동소수점 잔여 주식은 버린다 — `수량 0.00` 유령 줄 방지.
+      if (remain > POSITION_EPS_SHARES) kept.push({ ...p, shares: remain });
     }
     if (!(proceeds > 0)) return fail();
-    return { ok: true, cash: startCash + proceeds, positions: kept, amount: proceeds };
+    return { ok: true, cash: startCash + proceeds, positions: prunePositions(kept), amount: proceeds };
   }
 
   // ---- BUY ----
@@ -161,7 +172,7 @@ export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruAppl
   const take = Math.min(requested, cash);
   if (!(take >= MIN_ORDER_USD)) return fail();
 
-  const next = applyPaperBuy(startPositions, {
+  const next = applyPaperBuy(prunePositions(startPositions), {
     ticker: input.ticker,
     track: input.track,
     assetClass: input.assetClass ?? guruAssetClassOf(input.ticker),
@@ -187,7 +198,8 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     if (q && Number(q.price) > 0) prices[ticker] = Number(q.price);
   }
 
-  let book: GuruBook = { cash: Number(input.cash) || 0, positions: clonePositions(input.positions) };
+  // 0주·0달러 유령 줄은 계획 전에 지운다(매도 금액 0인 시그널이 생기지 않게).
+  let book: GuruBook = { cash: Number(input.cash) || 0, positions: prunePositions(clonePositions(input.positions), prices) };
   const signals: GuruSignal[] = [];
   const nav = guruNav(book, prices);
   const targetSum = input.targets.reduce((s, t) => s + t.weight, 0);
@@ -202,7 +214,8 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     reasonParams?: Record<string, number | string>;
   }) => {
     const price = prices[draft.ticker];
-    if (!(price > 0) || !(draft.amount > 0)) return false;
+    // 1센트 미만 주문은 화면에 $0.00 으로만 보인다 — 시그널로 만들지 않는다.
+    if (!(price > 0) || !(draft.amount > 0.01)) return false;
     const res = applyGuruSignal(book, {
       side: draft.side,
       track: 'GURU_CLONE',
