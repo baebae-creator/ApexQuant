@@ -1,0 +1,5 @@
+{
+  "_note": "무인 자동매매(.github/workflows/auto-trade.yml)가 따라갈 구루와 투자 비중. GURU_ID/ALLOC_PCT Secret 이 있으면 그쪽이 우선한다.",
+  "guruId": "buffett",
+  "allocationPct": 100
+}

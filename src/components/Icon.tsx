@@ -28,6 +28,8 @@ export type IconName =
   | 'search'
   | 'grid'
   | 'target'
+  | 'minus'
+  | 'plus'
   | 'flask';
 
 export function Icon({
@@ -192,6 +194,15 @@ export function Icon({
             <Line x1="12" y1="19" x2="12" y2="22" {...p} />
             <Line x1="2" y1="12" x2="5" y2="12" {...p} />
             <Line x1="19" y1="12" x2="22" y2="12" {...p} />
+          </>
+        );
+      case 'minus':
+        return <Line x1="5" y1="12" x2="19" y2="12" {...p} />;
+      case 'plus':
+        return (
+          <>
+            <Line x1="5" y1="12" x2="19" y2="12" {...p} />
+            <Line x1="12" y1="5" x2="12" y2="19" {...p} />
           </>
         );
       case 'flask':

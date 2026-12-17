@@ -2,11 +2,9 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { C, T } from '../theme';
 import { useI18n } from '../i18n';
-import { configFor, useStore } from '../store';
+import { useStore } from '../store';
 import { buildBriefing, type BriefingTone } from '../lib/briefing';
-import { sectorScoresFor } from '../lib/sectors';
-import { buildRecords } from '../lib/strategy';
-import { SECTOR_LABEL_KEY } from '../data/universe';
+import { pickBi } from '../data/gurus';
 import { Card, Pill } from './UI';
 import { Icon } from './Icon';
 
@@ -20,42 +18,23 @@ const TONE: Record<BriefingTone, { fg: string; bg: string; pill: PillTone }> = {
 };
 
 /**
- * 홈 맨 위 'AI 한 줄 브리핑'.
- * 스캔을 돌리기 전에도 라이브 시세로 주도 섹터를 계산해 문장을 채운다.
+ * 홈 맨 위 'AI 한 줄 브리핑' — 시장 온도 + 지금 따라가는 구루·투자 비중.
  */
 export function BriefingCard() {
-  const { state, market, regime, btcRule, mode } = useStore();
-  const { t } = useI18n();
-  const year = new Date().getFullYear();
-  const triple = mode === 'TRIPLE';
+  const { market, regime, guru, allocationPct } = useStore();
+  const { t, lang } = useI18n();
 
-  const live = useMemo(() => {
-    if (!market) return null;
-    const scores = sectorScoresFor(buildRecords(market), configFor(state));
-    const top = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
-    return top ? { sector: top[0], score: top[1] } : null;
-  }, [market, state]);
-
-  const leader = state.scan?.leader ?? live?.sector ?? null;
-  const score =
-    leader && state.scan?.sectorScores?.[leader] !== undefined
-      ? state.scan.sectorScores[leader]
-      : live?.score ?? null;
-
-  const brief = buildBriefing({
-    regime: regime.regime,
-    spxVsMa200Pct: regime.spxVsMa200Pct,
-    vix: market?.vix.price ?? Number.NaN,
-    btcRule,
-    year,
-    leader,
-    leaderScore: score,
-  });
+  const brief = useMemo(
+    () =>
+      buildBriefing({
+        regime: regime.regime,
+        spxVsMa200Pct: regime.spxVsMa200Pct,
+        vix: market?.vix.price ?? Number.NaN,
+      }),
+    [regime.regime, regime.spxVsMa200Pct, market?.vix.price],
+  );
   const tone = TONE[brief.tone];
-  const leaderLabel = leader ? t(SECTOR_LABEL_KEY[leader] ?? leader) : t('briefing.noLeader');
-  // 13F 메인 모드에는 5x·BTC 문장이 맞지 않는다 — 같은 어조로 13F/대기 관점 문장을 쓴다.
-  const lineKey = triple ? brief.lineKey : `briefing.tf.${brief.tone}`;
-  const line = t(lineKey, { ...brief.params, btc: t(`briefing.btc.${btcRule}`), leader: leaderLabel });
+  const line = t(brief.lineKey, { ...brief.params, guru: pickBi(guru.name, lang), alloc: allocationPct });
 
   return (
     <Card pad={15} style={{ marginBottom: 10 }}>
@@ -77,20 +56,16 @@ export function BriefingCard() {
 
       <View style={styles.chips}>
         <Pill
-          label={`${t('briefing.leader')} ${leaderLabel}${score !== null ? ` · ${score.toFixed(0)}` : ''}`}
+          label={`${t('briefing.following')} ${pickBi(guru.name, lang)}`}
           tone="neutral"
           size="xs"
           icon="target"
         />
         <Pill
-          label={
-            triple
-              ? t('briefing.btcChip', { year, btc: t(`btc.${btcRule}`) })
-              : t('briefing.tfChip')
-          }
-          tone={triple && btcRule !== 'HOLD' ? 'red' : 'green'}
+          label={t('briefing.allocChip', { pct: allocationPct })}
+          tone={allocationPct >= 100 ? 'green' : 'blue'}
           size="xs"
-          icon={triple ? 'bitcoin' : 'layers'}
+          icon="sliders"
         />
       </View>
 

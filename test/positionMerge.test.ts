@@ -13,12 +13,12 @@ import {
   mergeDuplicatePositions,
   mergePositionPair,
   type Position,
-} from '../src/engine/tripleEngine';
+} from '../src/engine/portfolio';
 
 function pos(overrides: Partial<Position> = {}): Position {
   return {
     id: 'p1',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     ticker: 'NVDA',
     assetClass: 'EQUITY',
     sector: 'SEMICONDUCTOR',
@@ -41,7 +41,7 @@ test('mergeDuplicatePositions: 같은 (종목, 트랙) 6줄이 1줄로 접히고
 
   assert.equal(merged.length, 1);
   assert.equal(merged[0].ticker, 'NVDA');
-  assert.equal(merged[0].track, 'LONG_400X');
+  assert.equal(merged[0].track, 'GURU_CLONE');
   // 주식 수는 단순 합
   assert.ok(Math.abs(merged[0].shares - (65.008 + 24)) < 1e-9);
   // 평단은 가중평균 → 같은 가격이면 250 그대로
@@ -62,16 +62,12 @@ test('mergeDuplicatePositions: 평단은 (원가 합 / 주식 수) 가중평균�
   assert.equal(merged.entryPrice > 100 && merged.entryPrice < 200, true);
 });
 
-test('mergeDuplicatePositions: 트랙이 다르면 합치지 않는다 (LONG_400X vs CRASH_BOUNCE)', () => {
-  const long = pos({ id: 'l', track: 'LONG_400X', shares: 10, entryPrice: 100 });
-  const bounce = pos({ id: 'b', track: 'CRASH_BOUNCE', shares: 4, entryPrice: 80 });
-  const merged = mergeDuplicatePositions([long, bounce]);
+test('mergeDuplicatePositions: 종목이 다르면 합치지 않는다', () => {
+  const a = pos({ id: 'a', ticker: 'NVDA', shares: 10, entryPrice: 100 });
+  const b = pos({ id: 'b', ticker: 'PFE', shares: 4, entryPrice: 80 });
+  const merged = mergeDuplicatePositions([a, b]);
 
   assert.equal(merged.length, 2);
-  assert.deepEqual(
-    merged.map((p) => p.track).sort(),
-    ['CRASH_BOUNCE', 'LONG_400X'],
-  );
   assert.ok(Math.abs(merged[0].shares - 10) < 1e-9);
   assert.ok(Math.abs(merged[1].shares - 4) < 1e-9);
 });
@@ -86,12 +82,11 @@ test('mergeDuplicatePositions: 종목이 다르면 당연히 따로 남는다', 
   );
 });
 
-test('mergeDuplicatePositions: trimmed · earliest openedAt · max stopLow/trancheStep 보존', () => {
+test('mergeDuplicatePositions: earliest openedAt · max stopLow/trancheStep 보존', () => {
   const older = pos({
     id: 'old',
     shares: 1,
     entryPrice: 100,
-    trimmed: true,
     openedAt: '2026-12-01T00:00:00.000Z',
     stopLow: 90,
     trancheStep: 2,
@@ -106,13 +101,9 @@ test('mergeDuplicatePositions: trimmed · earliest openedAt · max stopLow/tranc
   });
   const [merged] = mergeDuplicatePositions([newer, older]);
 
-  assert.equal(merged.trimmed, true);
   assert.equal(merged.openedAt, '2026-12-01T00:00:00.000Z');
   assert.equal(merged.stopLow, 110);
   assert.equal(merged.trancheStep, 4);
-  // 절반 익절 여부는 '한 번이라도 했으면 유지' — 두 줄 다 false 면 undefined 로 남는다
-  const [none] = mergeDuplicatePositions([pos({ id: 'x' }), pos({ id: 'y' })]);
-  assert.equal(none.trimmed, undefined);
 });
 
 test('mergeDuplicatePositions: 이미 합쳐진 배열은 그대로다(멱등)', () => {
@@ -135,7 +126,7 @@ test('applyPaperBuy: 같은 (종목, 트랙) 두 번째 매수는 새 줄을 만
   let positions: Position[] = [];
   positions = applyPaperBuy(positions, {
     ticker: 'NVDA',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     sector: 'SEMICONDUCTOR',
     funded: 1_000,
@@ -151,7 +142,7 @@ test('applyPaperBuy: 같은 (종목, 트랙) 두 번째 매수는 새 줄을 만
 
   positions = applyPaperBuy(positions, {
     ticker: 'NVDA',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     funded: 1_000,
     price: 200,
@@ -166,25 +157,25 @@ test('applyPaperBuy: 같은 (종목, 트랙) 두 번째 매수는 새 줄을 만
   assert.equal(positions[0].id, 'buy_1');
 });
 
-test('applyPaperBuy: 트랙이 다르면 새 줄이 생긴다', () => {
+test('applyPaperBuy: 종목이 다르면 새 줄이 생긴다', () => {
   let positions = applyPaperBuy([], {
     ticker: 'GDX',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     funded: 1_000,
     price: 50,
   });
   positions = applyPaperBuy(positions, {
-    ticker: 'GDX',
-    track: 'CRASH_BOUNCE',
+    ticker: 'SLV',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     funded: 1_000,
     price: 50,
   });
   assert.equal(positions.length, 2);
   assert.deepEqual(
-    positions.map((p) => p.track),
-    ['LONG_400X', 'CRASH_BOUNCE'],
+    positions.map((p) => p.ticker),
+    ['GDX', 'SLV'],
   );
 });
 
@@ -195,7 +186,7 @@ test('applyPaperBuy: PFE 두 줄도 한 줄로 — 총 주식 수 보존', () =>
   ];
   positions = applyPaperBuy(positions, {
     ticker: 'PFE',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     funded: 999,
     price: 33.3,
@@ -209,7 +200,7 @@ test('applyPaperBuy: 단가나 금액이 0 이면 아무 것도 바꾸지 않는
   const before = [pos({ id: 'keep' })];
   const after = applyPaperBuy(before, {
     ticker: 'NVDA',
-    track: 'LONG_400X',
+    track: 'GURU_CLONE',
     assetClass: 'EQUITY',
     funded: 0,
     price: 100,
@@ -225,7 +216,7 @@ test('applyPaperBuy 로 6번 사도 합산 총액은 6,000달러어치와 같다
   for (let i = 0; i < 6; i += 1) {
     positions = applyPaperBuy(positions, {
       ticker: 'NVDA',
-      track: 'LONG_400X',
+      track: 'GURU_CLONE',
       assetClass: 'EQUITY',
       funded: 1_000,
       price: 250,

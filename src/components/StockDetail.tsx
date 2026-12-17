@@ -1,18 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { C, S, T } from '../theme';
 import { useI18n } from '../i18n';
-import { configFor, useStore } from '../store';
+import { useStore } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
-import { fmtMoney, fmtPct, fmtUsdPrice } from '../lib/format';
+import { fmtPct, fmtUsdPrice } from '../lib/format';
 import { BY_TICKER, SECTOR_LABEL_KEY } from '../data/universe';
-import {
-  BitcoinCyclePolicy,
-  DynamicSectorLeaderTracker,
-  LeadStockScorer,
-} from '../engine/tripleEngine';
-import { buildRecords } from '../lib/strategy';
 import { Btn, Divider, Pill } from './UI';
 import { Icon } from './Icon';
 
@@ -37,7 +31,7 @@ export function StockDetailModal() {
     state,
     pendingSignals,
     executeSignal,
-    paperBuy,
+    guru,
   } = useStore();
   const { t } = useI18n();
   const insets = useSafeInsets();
@@ -47,22 +41,7 @@ export function StockDetailModal() {
   const ticker = detailTicker;
   const seed = ticker ? BY_TICKER[ticker] : undefined;
   const quote = ticker ? market?.quotes[ticker] ?? null : null;
-  const scanned = ticker ? state.scan?.candidates.find((c) => c.ticker === ticker) ?? null : null;
-  // 스캔 전에도 같은 스코어러 공식으로 모멘텀·우량성을 계산해 보여 준다.
-  const liveScore = useMemo(() => {
-    if (scanned || !market || !ticker) return null;
-    try {
-      const cfg = configFor(state);
-      const records = buildRecords(market);
-      const tracker = new DynamicSectorLeaderTracker(cfg);
-      tracker.updateFromRecords(records);
-      const rec = records.find((r) => r.ticker === ticker);
-      return rec ? new LeadStockScorer(cfg, tracker).scoreRecord(rec) : null;
-    } catch {
-      return null;
-    }
-  }, [scanned, market, ticker, state]);
-  const candidate = scanned ?? liveScore;
+  const holding = ticker ? guru.holdings.find((h) => h.ticker === ticker) ?? null : null;
   const held = ticker ? state.book.positions.filter((p) => p.ticker === ticker) : [];
   const shares = held.reduce((s, p) => s + p.shares, 0);
   const heldValue = held.reduce((s, p) => s + p.shares * p.entryPrice, 0);
@@ -74,14 +53,6 @@ export function StockDetailModal() {
   const peak = quote?.peak1y ?? 0;
   const drawdown = peak > 0 ? ((price - peak) / peak) * 100 : 0;
   const discountNow = fair > 0 ? ((fair - price) / fair) * 100 : 0;
-  const longNeed = state.tuning.discountPct * 100;
-  const longEligible = discountNow >= longNeed;
-  const moat = seed?.coreMoatIntact ?? true;
-  const quality = candidate?.qualityScore ?? (moat ? 60 : 45);
-  const bounceNeed = state.tuning.crashDrawdownPct * 100;
-  const bounceEligible = drawdown <= bounceNeed && quality >= 70 && moat;
-  const btcAction = useMemo(() => new BitcoinCyclePolicy().getActionForYear(new Date().getFullYear()), []);
-  const isBtc = !!seed && (seed.assetClass === 'CRYPTO_BTC' || seed.ticker === 'IBIT');
 
   const open = !!ticker;
   const soldOut = price <= 0;
@@ -230,36 +201,27 @@ export function StockDetailModal() {
               <Metric label={t('detail.ma200')} value={quote ? fmtUsdPrice(quote.ma200) : '—'} />
               <Metric label={t('detail.fairValue')} value={quote ? fmtUsdPrice(fair) : '—'} />
               <Metric
-                label={`${t('detail.momentum')} · ${t('detail.quality')}`}
-                value={candidate ? `${candidate.growthMomentumScore.toFixed(1)} · ${candidate.qualityScore.toFixed(0)}` : '—'}
+                label={t('detail.guruWeight')}
+                value={holding ? `${holding.weightPct.toFixed(1)}%` : t('detail.notInBook')}
+                color={holding ? C.greenBright : C.textFaint}
               />
             </View>
 
-            {/* 진입 조건 */}
+            {/* 이 종목의 자리 — 구루 북 안에서의 비중과 평가가 */}
             <View style={styles.gateBox}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text style={[T.micro, { fontSize: 9 }]}>{t('detail.eligibility').toUpperCase()}</Text>
+                <Text style={[T.micro, { fontSize: 9 }]}>{t('detail.bookPos').toUpperCase()}</Text>
                 <Pill
-                  label={longEligible || bounceEligible ? t('detail.eligible') : t('detail.waiting')}
-                  tone={longEligible || bounceEligible ? 'green' : 'neutral'}
+                  label={holding ? t('guru.weightPill', { pct: holding.weightPct.toFixed(1) }) : t('detail.notInBook')}
+                  tone={holding ? 'green' : 'neutral'}
                   size="xs"
                 />
               </View>
-              <GateLine on={longEligible} text={t('detail.longGate', { need: `${Math.round(longNeed)}%`, now: `${discountNow.toFixed(1)}%` })} />
-              <GateLine
-                on={bounceEligible}
-                text={t('detail.bounceGate', { need: `${Math.round(bounceNeed)}%`, now: `${drawdown.toFixed(1)}%` })}
-              />
-              {!bounceEligible ? (
-                <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 3, color: C.textFaint, paddingLeft: 14 }]}>
-                  {t('detail.bounceQuality')}
-                </Text>
-              ) : null}
-              {isBtc ? (
-                <Text style={[T.meta, { fontSize: 9.5, marginTop: 6, color: state.tuning.btcCycleGate ? C.redBright : C.textSub }]}>
-                  {t('detail.btcGate', { year: new Date().getFullYear(), action: t(`btc.${btcAction}`) })}
-                </Text>
-              ) : null}
+              <Text style={[T.meta, { fontSize: 9.5, lineHeight: 13.5, marginTop: 6, color: C.textSub }]} numberOfLines={3}>
+                {holding
+                  ? t('detail.bookHeld', { name: holding.issuer, value: fair > 0 ? fmtUsdPrice(fair) : '—', dd: `${discountNow.toFixed(1)}%` })
+                  : t('detail.bookMissing')}
+              </Text>
             </View>
 
             {/* 빠른 실행 */}
@@ -277,12 +239,11 @@ export function StockDetailModal() {
                 />
               ) : (
                 <Btn
-                  label={t('detail.paperBuy', { amount: fmtMoney(Math.min(1_000, state.book.cash), state.currency) })}
-                  variant="green"
-                  icon="arrowUp"
+                  label={t('detail.scanToTrade')}
+                  variant="outline"
+                  icon="pulse"
                   style={{ flex: 1 }}
-                  disabled={soldOut || state.book.cash < 10}
-                  onPress={() => paperBuy(ticker!)}
+                  onPress={closeDetail}
                 />
               )}
             </View>

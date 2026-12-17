@@ -8,21 +8,25 @@ import {
   Text,
   View,
 } from 'react-native';
-import { C, FONT, REGIME_COLOR, S, T, TRACK_COLORS, TRACK_LABEL_KEY } from '../theme';
+import { C, FONT, S, T } from '../theme';
 import { useI18n } from '../i18n';
 import { useStore, type Tab } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
 import { fmtMoney, fmtPct, fmtTimeAgo, fmtUsdPrice } from '../lib/format';
-import { WATCHLIST } from '../data/universe';
-import { TF_CLONE_TICKERS } from '../data/thirteenF';
+import { pickBi } from '../data/gurus';
 import { Card, Divider, Pill, SectionTitle, Btn } from '../components/UI';
 import { Icon } from '../components/Icon';
 import { Sparkline } from '../components/Charts';
 import { BriefingCard } from '../components/BriefingCard';
 import { AllocationGauge } from '../components/AllocationGauge';
+import { AllocationPicker } from '../components/AllocationPicker';
 import { PositionsDonut } from '../components/PositionsDonut';
-import { SectorHeatmap } from '../components/SectorHeatmap';
+import { GuruAvatar } from '../components/GuruAvatar';
 
+/**
+ * 홈 — 구루 전략 하나만 보여 준다.
+ * 총자산 · 따라가는 구루 · 투자 비중 · 배분 게이지 · 보유(구루 북) · 시그널.
+ */
 export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const {
     state,
@@ -32,18 +36,15 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
     nav,
     todayPnl,
     totalReturnPct,
-    allocation,
-    waterfall,
+    stockPct,
     regime,
-    btcRule,
     positionRows,
-    loadSample,
-    openPro,
     pendingSignals,
     scan,
     scanning,
     openDetail,
     guru,
+    allocationPct,
   } = useStore();
   const { t, lang } = useI18n();
   const insets = useSafeInsets();
@@ -51,19 +52,9 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
   const up = todayPnl >= 0;
   const hist = state.book.navHistory.map((p) => p.v);
   const lastScan = state.scan?.at ?? null;
-  const regimeTone = REGIME_COLOR[regime.regime] ?? REGIME_COLOR.NORMAL;
-  const empty = state.book.positions.length === 0 && Math.abs(state.book.cash - state.book.startCash) < 1;
-  const tf = state.tuning.mode === 'THIRTEEN_F';
-  const guruMode = state.tuning.mode === 'GURU';
-  // 13F·구루 모드에서는 관심 종목도 그 북의 종목을 보여 준다.
-  const watchSymbols = guruMode
-    ? guru.holdings.map((h) => h.ticker).slice(0, 12)
-    : tf
-      ? TF_CLONE_TICKERS
-      : WATCHLIST;
-  const clonePct = allocation.find((a) => a.track === 'TF_CLONE')?.pct ?? 0;
-  const standbyPct = allocation.find((a) => a.track === 'DEFENSE_PARKING')?.pct ?? 0;
-  const dipCount = state.book.positions.filter((p) => p.track === 'TF_DIP').length;
+  const empty = state.book.positions.length === 0;
+  // 관심 종목 = 이 구루의 상위 종목(북 그대로).
+  const bookSymbols = guru.holdings.map((h) => h.ticker).slice(0, 12);
 
   return (
     <ScrollView
@@ -88,7 +79,7 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
           <Text style={[T.micro, { color: C.textFaint, marginBottom: 5 }]}>PORTFOLIO</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <Pressable onPress={() => openPro('general')} focusable={false} accessibilityLabel={t('settings.pro')}>
+          <Pressable onPress={() => go('engine')} focusable={false} accessibilityLabel={t('guru.title')}>
             <Pill
               label={state.pro ? t('common.pro') : t('common.free')}
               tone={state.pro ? 'green' : 'outline'}
@@ -153,12 +144,56 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
         </View>
       </Card>
 
-      {/* 국면 + BTC */}
+      {/* 따라가는 구루 */}
+      <Card style={{ marginTop: 10 }} pad={15} tone="green" onPress={() => go('engine')}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <Icon name="target" size={15} color={C.greenBright} />
+          <Text style={[T.micro, { flex: 1, minWidth: 0 }]} numberOfLines={1}>
+            {t('guru.followingTitle').toUpperCase()}
+          </Text>
+          <Icon name="chevronRight" size={14} color={C.textFaint} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 7 }}>
+          <GuruAvatar id={guru.id} name={guru.name} kind={guru.kind} lang={lang} size={46} ring />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[T.h2, { fontSize: 18 }]} numberOfLines={1}>
+              {pickBi(guru.name, lang)}
+            </Text>
+            <Text style={[T.meta, { fontSize: 10.5, marginTop: 1 }]} numberOfLines={1}>
+              {guru.fund}
+              {guru.reportDate ? ` · ${t('guru.asOf', { date: guru.reportDate })}` : ''}
+            </Text>
+          </View>
+          <Pill label={guru.totalValueLabel} tone="neutral" size="xs" />
+          <Pill label={`${allocationPct}%`} tone="green" size="xs" />
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 8 }}>
+          {guru.holdings.slice(0, 4).map((h) => (
+            <Pill key={h.ticker} label={`${h.ticker} ${h.weightPct.toFixed(1)}%`} tone="neutral" size="xs" />
+          ))}
+          {guru.holdings.length > 4 ? <Pill label={`+${guru.holdings.length - 4}`} tone="outline" size="xs" /> : null}
+          {guru.stale ? <Pill label={t('guru.stale')} tone="amber" size="xs" icon="alert" /> : null}
+        </View>
+      </Card>
+
+      {/* 투자 비중 선택 */}
+      <AllocationPicker />
+
+      {/* 자산 배분 게이지 — 주식 / 현금 */}
+      <AllocationGauge />
+
+      {/* 시장 온도 (참고) */}
       <View style={styles.duo}>
-        <Card style={{ flex: 1.05 }} pad={13}>
+        <Card style={{ flex: 1 }} pad={13}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={[T.micro, { fontSize: 9.5 }]} numberOfLines={1}>{t('home.regimeShort').toUpperCase()}</Text>
-            <Pill label={t(`regime.${regime.regime}`)} tone={regime.regime === 'OVERHEAT' ? 'amber' : regime.regime === 'PANIC' ? 'red' : 'green'} size="xs" />
+            <Text style={[T.micro, { fontSize: 9.5 }]} numberOfLines={1}>
+              {t('home.regimeShort').toUpperCase()}
+            </Text>
+            <Pill
+              label={t(`regime.${regime.regime}`)}
+              tone={regime.regime === 'OVERHEAT' ? 'amber' : regime.regime === 'PANIC' ? 'red' : 'green'}
+              size="xs"
+            />
           </View>
           <Text style={[T.numSm, { marginTop: 7 }]}>{fmtPct(regime.spxVsMa200Pct, 1)}</Text>
           <Text style={[T.meta, { fontSize: 10.5, marginTop: 1 }]} numberOfLines={1}>
@@ -168,122 +203,24 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             {t('home.vix')} {market ? market.vix.price.toFixed(1) : '—'}
           </Text>
         </Card>
-
-        {tf ? (
-          <Card style={{ flex: 1 }} pad={13} tone="green">
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={[T.micro, { fontSize: 9.5 }]} numberOfLines={1}>
-                {t('tf.clone').toUpperCase()}
-              </Text>
-              <Icon name="layers" size={13} color={C.blueBright} />
-            </View>
-            <Text style={[T.numSm, { marginTop: 7 }]} numberOfLines={1}>
-              {clonePct.toFixed(1)}%
-            </Text>
-            <View style={{ marginTop: 3 }}>
-              <Pill label={t('tf.pill')} tone="green" size="xs" />
-            </View>
-            <Text style={[T.meta, { fontSize: 10, marginTop: 5, lineHeight: 14 }]} numberOfLines={3}>
-              {t('home.tfDipStatus', { n: dipCount, pct: standbyPct.toFixed(1) })}
-            </Text>
-          </Card>
-        ) : (
-        <Card style={{ flex: 1 }} pad={13} tone={btcRule === 'STRICT_NO_HOLD' ? 'red' : btcRule === 'SELL_EXIT' ? 'amber' : 'green'}>
+        <Card style={{ flex: 1 }} pad={13} tone="blue">
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={[T.micro, { fontSize: 9.5 }]}>{t('home.btcCycle').toUpperCase()}</Text>
-            <Icon name="bitcoin" size={13} color={C.gold} />
+            <Text style={[T.micro, { fontSize: 9.5 }]} numberOfLines={1}>
+              {t('home.stockNow').toUpperCase()}
+            </Text>
+            <Icon name="layers" size={13} color={C.blueBright} />
           </View>
-          <Text style={[T.numSm, { marginTop: 7, color: C.text }]} numberOfLines={1}>
-            {new Date().getFullYear()}
+          <Text style={[T.numSm, { marginTop: 7 }]} numberOfLines={1}>
+            {stockPct.toFixed(1)}%
           </Text>
-          <View style={{ marginTop: 3 }}>
-            <Pill label={t(`btc.${btcRule}`)} tone={btcRule === 'HOLD' ? 'green' : 'red'} size="xs" />
-          </View>
-          <Text style={[T.meta, { fontSize: 10, marginTop: 5, lineHeight: 14 }]} numberOfLines={3}>
-            {btcRule === 'HOLD' ? t('home.btcHold') : btcRule === 'SELL_EXIT' ? t('home.btcExit') : t('home.btcNoHold')}
+          <Text style={[T.meta, { fontSize: 10.5, marginTop: 1 }]} numberOfLines={1}>
+            {t('home.stockTargetNow', { pct: allocationPct })}
+          </Text>
+          <Text style={[T.meta, { fontSize: 10, marginTop: 4, lineHeight: 14 }]} numberOfLines={3}>
+            {t('home.stockNowBody')}
           </Text>
         </Card>
-        )}
       </View>
-
-      {/* 자산 배분 게이지 — 주식 / 금 / 현금·MMF 현재 vs 목표 */}
-      <AllocationGauge />
-
-      {/* 트랙 배분 */}
-      <Card style={{ marginTop: 10 }} pad={15}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Text style={[T.micro]}>{t('home.allocation').toUpperCase()}</Text>
-          <Text style={[T.meta, { fontSize: 10.5 }]}>
-            {t('common.cash')} {fmtMoney(state.book.cash, currency)}
-          </Text>
-        </View>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-          <Text style={[T.meta, { fontSize: 9.5 }]}>{t('engine.trackCaps')}</Text>
-          <Text style={[T.meta, { fontSize: 9.5 }]} numberOfLines={1}>
-            {guruMode
-              ? t('guru.allocTargets', { a: 100 - state.tuning.guruDefensePct, b: state.tuning.guruDefensePct })
-              : tf
-                ? t('tf.allocTargets')
-                : `${Math.round(state.tuning.longMaxPct * 100)}% / ${Math.round(state.tuning.bounceMaxPct * 100)}% / ${Math.round(
-                    state.tuning.vaccineMaxPct * 100,
-                  )}%`}
-          </Text>
-        </View>
-        <View style={{ marginTop: 9, gap: 8 }}>
-          {allocation.map((a) => (
-            <View key={a.track} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={[styles.legendDot, { backgroundColor: TRACK_COLORS[a.track] ?? C.slate }]} />
-              <Text style={[T.bodySm, { flex: 1, color: C.text }]} numberOfLines={1}>
-                {a.track === 'PANDEMIC_VACCINE' ? t('track.vaccineShort') : t(TRACK_LABEL_KEY[a.track] ?? a.track)}
-              </Text>
-              <Text style={[T.meta, { flex: 1, textAlign: 'right', color: C.text }]} numberOfLines={1}>
-                {fmtMoney(a.value, currency)}
-              </Text>
-              <Text
-                style={[T.numSm, { width: 54, textAlign: 'right', fontSize: 12.5, lineHeight: 18, color: C.textSub }]}
-                numberOfLines={1}
-              >
-                {a.pct.toFixed(1)}%
-              </Text>
-            </View>
-          ))}
-        </View>
-      </Card>
-
-      {/* 미국 테마 히트맵 */}
-      <SectorHeatmap />
-
-      {/* 워터폴 */}
-      <Card style={{ marginTop: 10 }} pad={15}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Text style={[T.micro]}>{t('home.waterfall').toUpperCase()}</Text>
-          <Icon name="droplet" size={14} color={C.gold} />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 12 }}>
-          <View style={styles.waterStep}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Text style={[T.micro, { fontSize: 9, color: C.gold }]}>1</Text>
-              <Text style={[T.meta, { fontSize: 10.5 }]}>{t('home.cashFirst')}</Text>
-            </View>
-            <Text style={[T.numSm, { marginTop: 5 }]} numberOfLines={1}>
-              {fmtMoney(waterfall.cash, currency)}
-            </Text>
-          </View>
-          <View style={styles.arrowCol}>
-            <Icon name="chevronRight" size={14} color={C.textFaint} />
-          </View>
-          <View style={styles.waterStep}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Text style={[T.micro, { fontSize: 9, color: C.gold }]}>2</Text>
-              <Text style={[T.meta, { fontSize: 10.5 }]}>{t('home.goldSecond')}</Text>
-            </View>
-            <Text style={[T.numSm, { marginTop: 5 }]} numberOfLines={1}>
-              {fmtMoney(waterfall.gold, currency)}
-            </Text>
-          </View>
-        </View>
-        <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 10 }]}>{t('home.waterfallBody')}</Text>
-      </Card>
 
       {/* 시그널 요약 */}
       <Card style={{ marginTop: 10 }} pad={14} onPress={() => go('engine')}>
@@ -303,13 +240,85 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
         </View>
       </Card>
 
-      {/* 관심 종목 */}
+      {/* 보유 — 구루 북 */}
       <View style={{ marginTop: 18 }}>
-        <SectionTitle label={t('home.watchlist').toUpperCase()} right={t('home.refreshQuotes')} onRight={refreshQuotes} />
+        <SectionTitle label={t('home.positions').toUpperCase()} />
+        {empty ? (
+          <Card pad={16}>
+            <Text style={[T.h3]}>{t('home.emptyTitle')}</Text>
+            <Text style={[T.bodySm, { marginTop: 6, lineHeight: 19 }]}>{t('home.emptyBody', { name: pickBi(guru.name, lang) })}</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 13 }}>
+              <Btn
+                label={t('home.scanNow')}
+                variant="green"
+                small
+                onPress={() => {
+                  go('engine');
+                  void scan(true);
+                }}
+                disabled={scanning}
+                icon="pulse"
+              />
+            </View>
+          </Card>
+        ) : (
+          <>
+            <Card pad={16} style={{ marginBottom: 10 }}>
+              <PositionsDonut rows={positionRows} currency={currency} />
+            </Card>
+            <Card pad={0}>
+              {positionRows.map((row, i) => {
+                const p = row.position;
+                const pos = row.pnlPct >= 0;
+                const holding = guru.holdings.find((h) => h.ticker === p.ticker);
+                return (
+                  <View key={p.id}>
+                    {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
+                    <Pressable
+                      onPress={() => openDetail(p.ticker)}
+                      focusable={false}
+                      accessibilityLabel={`${p.ticker} detail`}
+                      style={styles.posRow}
+                    >
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
+                            {p.ticker}
+                          </Text>
+                          {holding ? (
+                            <Pill label={t('guru.weightPill', { pct: holding.weightPct.toFixed(1) })} tone="neutral" size="xs" />
+                          ) : null}
+                        </View>
+                        <Text style={[T.meta, { fontSize: 10, marginTop: 3 }]} numberOfLines={1}>
+                          {t('home.shares')} {p.shares.toFixed(2)} · {t('home.avg')} {fmtUsdPrice(p.entryPrice)}
+                        </Text>
+                      </View>
+                      <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+                        <Text style={[T.numSm, { fontSize: 13 }]} numberOfLines={1}>
+                          {fmtMoney(row.value, currency)}
+                        </Text>
+                        <Text style={[T.meta, { fontSize: 10, color: pos ? C.greenBright : C.redBright }]} numberOfLines={1}>
+                          {fmtPct(row.pnlPct)}
+                        </Text>
+                      </View>
+                      <Icon name="chevronRight" size={13} color={C.textFaint} />
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </Card>
+          </>
+        )}
+      </View>
+
+      {/* 이 구루의 북 */}
+      <View style={{ marginTop: 18 }}>
+        <SectionTitle label={t('home.guruBook').toUpperCase()} right={t('home.refreshQuotes')} onRight={refreshQuotes} />
         <Card pad={0}>
-          {watchSymbols.map((sym, i) => {
+          {bookSymbols.map((sym, i) => {
             const q = market?.quotes[sym];
             const positive = (q?.changePct ?? 0) >= 0;
+            const w = guru.holdings.find((h) => h.ticker === sym)?.weightPct ?? 0;
             return (
               <View key={sym}>
                 {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
@@ -319,12 +328,12 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
                   accessibilityLabel={`${sym} detail`}
                   style={styles.watchRow}
                 >
-                  <View style={{ width: 74, flexShrink: 0 }}>
+                  <View style={{ width: 78, flexShrink: 0 }}>
                     <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
                       {sym}
                     </Text>
                     <Text style={[T.meta, { fontSize: 9.5, marginTop: 1 }]} numberOfLines={1}>
-                      {q?.name ?? ''}
+                      {t('guru.weightPill', { pct: w.toFixed(1) })}
                     </Text>
                   </View>
                   <View style={{ width: 58, height: 24 }}>
@@ -345,83 +354,6 @@ export function HomeScreen({ go }: { go: (t: Tab) => void }) {
             );
           })}
         </Card>
-      </View>
-
-      {/* 보유 포지션 */}
-      <View style={{ marginTop: 18 }}>
-        <SectionTitle label={t('home.positions').toUpperCase()} />
-        {empty ? (
-          <Card pad={16}>
-            <Text style={[T.h3]}>{t('home.emptyTitle')}</Text>
-            <Text style={[T.bodySm, { marginTop: 6, lineHeight: 19 }]}>{t('home.emptyBody')}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 13 }}>
-              <Btn
-                label={t('home.scanNow')}
-                variant="green"
-                small
-                onPress={() => {
-                  go('engine');
-                  void scan(true);
-                }}
-                disabled={scanning}
-                icon="pulse"
-              />
-              <Btn label={t('home.loadDemo')} variant="outline" small onPress={loadSample} />
-            </View>
-            <Text style={[T.meta, { fontSize: 10, marginTop: 9 }]}>{t('home.sampleNote')}</Text>
-          </Card>
-        ) : (
-          <>
-            {/* 종목별 보유 비중 도넛 — 누르면 가운데 표시가 그 종목으로 바뀐다 */}
-            <Card pad={16} style={{ marginBottom: 10 }}>
-              <PositionsDonut rows={positionRows} currency={currency} />
-            </Card>
-            <Card pad={0}>
-            {positionRows.map((row, i) => {
-              const p = row.position;
-              const pos = row.pnlPct >= 0;
-              return (
-                <View key={p.id}>
-                  {i > 0 ? <Divider style={{ marginLeft: 14 }} /> : null}
-                  <Pressable
-                    onPress={() => openDetail(p.ticker)}
-                    focusable={false}
-                    accessibilityLabel={`${p.ticker} detail`}
-                    style={styles.posRow}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[T.h3, { fontSize: 14 }]} numberOfLines={1}>
-                          {p.ticker}
-                        </Text>
-                        <Pill
-                          label={t(TRACK_LABEL_KEY[p.track] ?? p.track)}
-                          tone={
-                            p.track === 'LONG_400X' ? 'green' : p.track === 'CRASH_BOUNCE' ? 'blue' : p.track === 'PANDEMIC_VACCINE' ? 'purple' : 'gold'
-                          }
-                          size="xs"
-                        />
-                      </View>
-                      <Text style={[T.meta, { fontSize: 10, marginTop: 3 }]} numberOfLines={1}>
-                        {t('home.shares')} {p.shares.toFixed(2)} · {t('home.avg')} {fmtUsdPrice(p.entryPrice)}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-                      <Text style={[T.numSm, { fontSize: 13 }]} numberOfLines={1}>
-                        {fmtMoney(row.value, currency)}
-                      </Text>
-                      <Text style={[T.meta, { fontSize: 10, color: pos ? C.greenBright : C.redBright }]} numberOfLines={1}>
-                        {fmtPct(row.pnlPct)}
-                      </Text>
-                    </View>
-                    <Icon name="chevronRight" size={13} color={C.textFaint} />
-                  </Pressable>
-                </View>
-              );
-            })}
-          </Card>
-          </>
-        )}
       </View>
 
       {market?.offline ? (
@@ -473,17 +405,6 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  legendDot: { width: 7, height: 7, borderRadius: 2 },
-  waterStep: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: C.surfaceAlt,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: S.radiusSm,
-    padding: 11,
-  },
-  arrowCol: { justifyContent: 'center', alignItems: 'center', width: 14 },
   signalIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   watchRow: {
     flexDirection: 'row',

@@ -20,40 +20,19 @@ test('briefingTone: 국면·200일선·VIX 조합', () => {
   assert.equal(briefingTone('NORMAL', 5, Number.NaN), 'neutral');
 });
 
-test('buildBriefing: 문장 키·파라미터·배지', () => {
-  const b = buildBriefing({
-    regime: 'NORMAL',
-    spxVsMa200Pct: 24.13,
-    vix: 16.44,
-    btcRule: 'STRICT_NO_HOLD',
-    year: 2026,
-    leader: 'SEMICONDUCTOR',
-    leaderScore: 82.44,
-  });
+test('buildBriefing: 문장 키·파라미터·배지 (구루 전용)', () => {
+  const b = buildBriefing({ regime: 'NORMAL', spxVsMa200Pct: 24.13, vix: 16.44 });
   assert.equal(b.tone, 'riskOn');
-  assert.equal(b.lineKey, 'briefing.line.riskOn');
+  assert.equal(b.lineKey, 'briefing.guru.riskOn');
   assert.equal(b.verdictKey, 'briefing.verdict.riskOn');
   assert.equal(b.params.spx, '+24.1%');
   assert.equal(b.params.vix, '16.4');
-  assert.equal(b.params.btc, 'STRICT_NO_HOLD', 'BTC 문구는 화면에서 번역한다');
-  assert.equal(b.params.year, 2026);
-  assert.equal(b.leader, 'SEMICONDUCTOR');
-  assert.equal(b.leaderScore, 82.44);
 });
 
-test('buildBriefing: 주도 섹터가 없어도 문장이 만들어진다', () => {
-  const b = buildBriefing({
-    regime: 'PANIC',
-    spxVsMa200Pct: -18.2,
-    vix: 34.1,
-    btcRule: 'STRICT_NO_HOLD',
-    year: 2026,
-    leader: null,
-  });
+test('buildBriefing: 패닉 문장도 같은 방식으로 만들어진다', () => {
+  const b = buildBriefing({ regime: 'PANIC', spxVsMa200Pct: -18.2, vix: 34.1 });
   assert.equal(b.tone, 'riskOff');
-  assert.equal(b.lineKey, 'briefing.line.riskOff');
-  assert.equal(b.leader, null);
-  assert.equal(b.leaderScore, null);
+  assert.equal(b.lineKey, 'briefing.guru.riskOff');
   assert.equal(b.params.spx, '-18.2%');
   assert.equal(b.params.vix, '34.1');
 });

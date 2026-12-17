@@ -3,12 +3,13 @@
 
 ■ 무엇을 계산하나
   각 구루의 최신 13F 상위 종목을 **지금 비중 그대로** 2015-01-02 ~ 오늘까지 매달 리밸런싱하며
-  보유했을 때의 CAGR · MDD · 샤프 · 연도별 수익률. 방어 슬리브 0%(순수 추종)와 30%(SGOV 24 + GLD 6)를
-  둘 다 계산한다. '구루 컨센서스'(여러 구루가 같이 담은 상위 10종목)도 같은 방식으로 계산한다.
+  보유했을 때의 CAGR · MDD · 샤프 · 연도별 수익률. 2026-12-17 개편으로 **100% 순수 추종**만 계산한다
+  (앱에서 SGOV·GLD 방어 슬리브를 없앴다 — 나머지 자금은 순수 현금이다).
+  '구루 컨센서스'(여러 구루가 같이 담은 상위 10종목)도 같은 방식으로 계산한다.
 
 ■ 정직하게 밝히는 한계 — **사후 편향(look-ahead) · 생존 편향**
   종목은 지금(최신 13F) 기준이다. 2016년에 \"2026년의 13F 를 미리 알고\" 샀다고 가정하므로
-  실제 그 구루의 과거 성과가 아니다. 상장 전 구간은 그 몫을 단기채(BIL/SGOV)로 대기시켰다.
+  실제 그 구루의 과거 성과가 아니다. 상장 전 구간은 그 몫을 현금(수익 0%)으로 대기시켰다.
   비용은 거래대금 0.05%, 세금·슬리피지 없음. 이 숫자는 '규칙이 어떻게 움직이는가'를 보는 참고값이고,
   앱 카드에서도 같은 문장을 함께 띄운다.
 
@@ -40,8 +41,6 @@ PX_CACHE = os.path.join(ROOT, "scripts", "backtest", ".cache", "guru_px.pkl")
 START = "2015-01-02"
 COST = 0.0005
 RF = 0.035
-DEFENSE_MIXES = {"pure": 0.0, "def30": 0.30}
-DEFENSE_INNER = {"SGOV": 0.8, "GLD": 0.2}
 
 
 def fetch(symbol: str) -> pd.Series | None:
@@ -115,15 +114,14 @@ def consensus_book(gurus: dict, top: int = 10, min_gurus: int = 3) -> dict[str, 
     return {t: 1.0 / len(picks) for t, _ in picks}
 
 
-def run_book(weights: dict[str, float], px: pd.DataFrame, defense: float) -> dict | None:
-    """월 1회 리밸런싱 · 방어 슬리브(defense) · 비용 0.05% 의 일간 NAV 시뮬레이션."""
+def run_book(weights: dict[str, float], px: pd.DataFrame) -> dict | None:
+    """월 1회 리밸런싱 · 100% 순수 추종 · 비용 0.05% 의 일간 NAV 시뮬레이션.
+
+    방어 슬리브(SGOV·GLD)는 없다 — 상장 전이거나 가격이 없는 몫은 현금(수익 0%)으로 남는다.
+    """
     if not weights:
         return None
-    target_total = {t: w * (1 - defense) for t, w in weights.items()}
-    for t, w in DEFENSE_INNER.items():
-        if defense > 0:
-            target_total[t] = target_total.get(t, 0) + defense * w
-    # 단기채는 SGOV 상장(2020-06) 전에는 BIL 로 대신한다.
+    target_total = {t: w for t, w in weights.items()}
     dates = px.index
     nav = 100_000.0
     cash = 100_000.0
@@ -139,7 +137,7 @@ def run_book(weights: dict[str, float], px: pd.DataFrame, defense: float) -> dic
                 p = px[t].iloc[i] if t in px.columns else np.nan
                 vals[t] = (shares.get(t, 0.0) * float(p)) if pd.notna(p) else 0.0
             total_now = cash + sum(vals.values())
-            # 상장 전(가격 없음) 몫은 BIL/SGOV 로 간다.
+            # 상장 전(가격 없음) 몫은 현금으로 남는다.
             for t, w in target_total.items():
                 p = px[t].iloc[i] if t in px.columns else np.nan
                 target_val = total_now * w
@@ -219,17 +217,11 @@ def main() -> int:
     if cons:
         books["consensus"] = cons
 
-    tickers = sorted({t for w in books.values() for t in w} | {"SGOV", "BIL", "GLD", "SPY"})
+    tickers = sorted({t for w in books.values() for t in w} | {"SPY"})
     print(f"{len(books)} books · {len(tickers)} tickers")
     series = load_prices(tickers, offline=args.offline)
     px = pd.DataFrame(series).sort_index()
     px = px[px.index >= pd.Timestamp(START)].ffill()
-    # SGOV 가 없던 시절은 BIL 로 대신한다.
-    if "BIL" in px.columns:
-        if "SGOV" not in px.columns:
-            px["SGOV"] = px["BIL"]
-        else:
-            px["SGOV"] = px["SGOV"].fillna(px["BIL"])
     print(f"prices {px.index[0].date()} ~ {px.index[-1].date()} · {px.shape[1]} cols")
 
     spy = None
@@ -242,13 +234,10 @@ def main() -> int:
     out_books: dict[str, dict] = {}
     for gid, w in books.items():
         out_books[gid] = {}
-        for key, defense in DEFENSE_MIXES.items():
-            r = run_book(w, px, defense)
-            if r:
-                out_books[gid][key] = r
-        a = (out_books[gid].get("def30") or {}).get("cagrPct")
-        b = (out_books[gid].get("pure") or {}).get("cagrPct")
-        print(f"  {gid:14s} pure {b} def30 {a}")
+        r = run_book(w, px)
+        if r:
+            out_books[gid]["pure"] = r
+        print(f"  {gid:14s} pure {(out_books[gid].get('pure') or {}).get('cagrPct')}")
 
     result = dict(
         generatedAt=datetime.now().strftime("%Y-%m-%d"),
@@ -257,7 +246,6 @@ def main() -> int:
         costPerTrade=COST,
         rebalance="monthly",
         riskFreePct=RF * 100,
-        defenseMixes=DEFENSE_MIXES,
         spy=spy,
         books=out_books,
         note=("현재 13F 고정 종목·비중으로 과거를 재현 — 사후 편향(look-ahead)과 생존 편향이 들어간다. "

@@ -5,85 +5,34 @@ import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { allocationPlan, largestDrift, type AllocationKey } from '../lib/allocation';
 import { fmtMoney } from '../lib/format';
-import { TF_CLONE_PCT, TF_DEFENSE_ALLOC, TF_STANDBY_TICKER } from '../data/thirteenF';
 import { Card } from './UI';
 import { Icon } from './Icon';
 
 const META: Record<AllocationKey, { color: string; labelKey: string; bodyKey: string }> = {
   stock: { color: C.green, labelKey: 'allocation.stock', bodyKey: 'allocation.stockBody' },
-  gold: { color: C.gold, labelKey: 'allocation.gold', bodyKey: 'allocation.goldBody' },
   cash: { color: C.blue, labelKey: 'allocation.cash', bodyKey: 'allocation.cashBody' },
 };
 
 /**
- * 자산 배분 게이지 — 주식 / 금 / 현금·MMF 의 현재 비중과 목표 비중을 같은 막대에 겹쳐 보여 준다.
- * 목표 틱(세로선)보다 채워진 부분이 길면 목표 초과, 짧으면 미달이다.
+ * 자산 배분 게이지 — 주식(구루 클론)과 현금의 현재 비중과 목표 비중을 같은 막대에 겹쳐 보여 준다.
+ * 목표 세로선보다 채워진 부분이 길면 목표 초과, 짧으면 미달이다.
+ * 목표는 사용자가 고른 투자 비중(%)이고, 현금 목표는 그 나머지다(방어 슬리브 없음).
  */
 export function AllocationGauge() {
-  const { state, nav, allocation, waterfall, prices } = useStore();
+  const { state, nav, stockValue, allocationPct } = useStore();
   const { t } = useI18n();
   const currency = state.currency;
-  const ratePct = (state.tuning.mmfRate * 100).toFixed(1);
 
-  const buckets = useMemo(() => {
-    // 구루 모드 — 주식 (100 − 방어%) · 금 (방어% × 20%) · 대기(SGOV+현금)가 목표다.
-    if (state.tuning.mode === 'GURU') {
-      const valueOf = (filter: (track: string, ticker: string) => boolean) =>
-        state.book.positions
-          .filter((p) => filter(p.track, p.ticker))
-          .reduce((s, p) => s + p.shares * (prices[p.ticker] ?? p.entryPrice), 0);
-      const def = state.tuning.guruDefensePct;
-      return allocationPlan({
-        nav,
-        stockValue: valueOf((track) => track === 'GURU_CLONE'),
-        goldValue: valueOf((track, ticker) => track === 'GURU_DEFENSE' && ticker === 'GLD'),
-        cashValue:
-          state.book.cash + valueOf((track, ticker) => track === 'GURU_DEFENSE' && ticker === 'SGOV'),
-        longMaxPct: state.tuning.longMaxPct,
-        stockTargetPct: 100 - def,
-        goldTargetPct: def * 0.2,
-      });
-    }
-    // '13F 클론 + 방어·급락' 모드 — 주식 70% · 금 6% · 대기(SGOV+현금) 24%가 목표다.
-    if (state.tuning.mode === 'THIRTEEN_F') {
-      const valueOf = (filter: (track: string, ticker: string) => boolean) =>
-        state.book.positions
-          .filter((p) => filter(p.track, p.ticker))
-          .reduce((s, p) => s + p.shares * (prices[p.ticker] ?? p.entryPrice), 0);
-      const stockValue = valueOf((track) => track === 'TF_CLONE' || track === 'TF_DIP');
-      const goldValue = valueOf((_track, ticker) => ticker === 'GLD');
-      const standby = valueOf((_track, ticker) => ticker === TF_STANDBY_TICKER);
-      return allocationPlan({
+  const buckets = useMemo(
+    () =>
+      allocationPlan({
         nav,
         stockValue,
-        goldValue,
-        cashValue: state.book.cash + standby,
-        longMaxPct: state.tuning.longMaxPct,
-        stockTargetPct: TF_CLONE_PCT,
-        goldTargetPct: TF_DEFENSE_ALLOC.GLD,
-      });
-    }
-    const stockValue = allocation
-      .filter((a) => a.track !== 'DEFENSE_PARKING')
-      .reduce((s, a) => s + a.value, 0);
-    return allocationPlan({
-      nav,
-      stockValue,
-      goldValue: waterfall.gold,
-      cashValue: waterfall.cash,
-      longMaxPct: state.tuning.longMaxPct,
-    });
-  }, [
-    allocation,
-    nav,
-    waterfall,
-    prices,
-    state.book.positions,
-    state.book.cash,
-    state.tuning.longMaxPct,
-    state.tuning.mode,
-    state.tuning.guruDefensePct,
-  ]);
+        cashValue: state.book.cash,
+        investPct: allocationPct,
+      }),
+    [nav, stockValue, state.book.cash, allocationPct],
+  );
 
   const drift = largestDrift(buckets, 1);
   const driftLabel = drift
@@ -118,7 +67,7 @@ export function AllocationGauge() {
                     {t(m.labelKey)}
                   </Text>
                   <Text style={[T.meta, { fontSize: 9.5, color: C.textFaint }]} numberOfLines={1}>
-                    {t(m.bodyKey, { rate: ratePct })}
+                    {b.key === 'stock' ? t(m.bodyKey, { pct: allocationPct }) : t(m.bodyKey)}
                   </Text>
                 </View>
                 <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
@@ -154,7 +103,7 @@ export function AllocationGauge() {
 
       <Text style={[T.meta, { fontSize: 9.5, lineHeight: 14, marginTop: 11, color: C.textFaint }]} numberOfLines={3}>
         {driftLabel ? `${driftLabel} · ` : ''}
-        {t('allocation.note', { rate: ratePct })}
+        {t('allocation.note')}
       </Text>
     </Card>
   );

@@ -33,7 +33,11 @@ export function quoteFor(
   };
 }
 
-export function marketFixture(overrides: Record<string, Partial<Quote>> = {}): MarketData {
+export function marketFixture(
+  overrides: Record<string, Partial<Quote>> = {},
+  /** 유니버스에 없는 종목(구루 13F 종목 등)의 가격 — 실시간 시세처럼 채운다. */
+  extraPrices: Record<string, number> = {},
+): MarketData {
   const quotes: Record<string, Quote> = {};
   for (const seed of UNIVERSE) {
     const base = quoteFor(seed.ticker, seed.fallbackPrice, {
@@ -44,6 +48,10 @@ export function marketFixture(overrides: Record<string, Partial<Quote>> = {}): M
       peak1y: seed.fallbackPrice * 1.05,
     });
     quotes[seed.ticker] = { ...base, ...(overrides[seed.ticker] ?? {}) };
+  }
+  // 유니버스에 없는 종목(구루 13F 종목 등)은 지정가로 채운다 — 유니버스 값보다 우선한다.
+  for (const [ticker, price] of Object.entries(extraPrices)) {
+    quotes[ticker] = { ...quoteFor(ticker, price), ...(overrides[ticker] ?? {}) };
   }
   const spx = quoteFor('^GSPC', 5000, { ma200: 5000, rsi14: 50 });
   const vix = quoteFor('^VIX', 18, { ma200: 18, rsi14: 50 });

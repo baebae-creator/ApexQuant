@@ -5,8 +5,7 @@
  * 여기의 재무 값(시총·거래대금·성장률·현금 버팀력·해자)은 전략 스코어링용
  * 정적 스냅샷이다. 오프라인일 때만 fallbackPrice/fallbackRs 로 화면을 채운다.
  */
-import type { AssetClass } from '../engine/tripleEngine';
-import { TF_BY_TICKER } from './thirteenF';
+import type { AssetClass } from '../engine/portfolio';
 
 export interface UniverseSeed {
   ticker: string;
@@ -349,11 +348,10 @@ export const UNIVERSE: UniverseSeed[] = [
   },
 ];
 
-// '13F 클론 + 방어·급락' 모드 종목(NTRA·STX·AMZN·TEVA·MU·GOOGL·CRWD·SGOV)도 시세 폴백과
-// 종목 시트를 쓰도록 티커 표에만 더한다. `UNIVERSE` 는 그대로다 — 3중 엔진의 스캔·섹터
-// 순환매·백테스트가 바뀌지 않게 하기 위해서다(UNIVERSE 쪽 값이 있으면 그것을 쓴다).
+// 시세 폴백·종목 시트가 쓰는 티커 표. 구루 13F 종목 대부분은 여기에 없어서
+// `guruSectorOf` 가 GENERAL, `guruAssetClassOf` 가 EQUITY 로 떨어지고,
+// 시세는 Yahoo 실시간을 그대로 쓴다(없으면 합성 폴백).
 export const BY_TICKER: Record<string, UniverseSeed> = {
-  ...TF_BY_TICKER,
   ...Object.fromEntries(UNIVERSE.map((u) => [u.ticker, u])),
 };
 

@@ -1,34 +1,31 @@
 /**
- * 구루 클론 엔진 — 2026-12-17 추가.
+ * 구루 클론 엔진 — 2026-12-17 개편(구루 전략 라이브러리 전용).
  *
- * '13F 클론 + 방어·급락'(`src/engine/thirteenF.ts`)과 **나란히** 존재하는 범용 엔진이다.
- *   · `THIRTEEN_F` 모드: 드러켄밀러+르네상스 고정 북 + 급락 슬리브 (기존 그대로)
- *   · `GURU` 모드: 사용자가 고른 구루의 최신 13F 상위 종목 + 선택한 방어 슬리브
+ * 앱에는 이 엔진 하나만 있다. 다른 전략 모드(트리플·13F)와 방어 슬리브는 없다.
  *
  * 규칙
- *   1) 목표 비중 = 구루 상위 종목을 100%로 재정규화 × (1 − 방어%) + 방어 슬리브(SGOV/GLD).
+ *   1) 목표 비중 = 고른 구루의 상위 종목을 100%로 재정규화 × **투자 비중(allocPct/100)**.
+ *      나머지 (1 − allocPct/100) 은 **순수 현금(USD)** 이다 — SGOV·GLD 같은 상품을 사지 않는다.
+ *      그래서 목표 비중의 합은 1.0 이 아니라 allocPct/100 이고, 현금이 나머지를 들고 있는다.
  *   2) 총자산 1%(최소 $50) 이상 벗어나면 매도 → 매수 순서로 다시 맞춘다.
- *   3) 모드를 바꿔 이전 구루의 종목이 목표에 없으면 전량 매도한다(GURU_SWITCH_EXIT).
+ *      비중을 낮추면 초과분만큼 팔아 현금이 늘고, 높이면 현금으로 더 산다.
+ *   3) 구루를 바꿔 이전 구루의 종목이 목표에 없으면 전량 매도한다(GURU_SWITCH_EXIT).
  *      그렇지 않으면 옛 종목과 새 종목이 섞여 '그 구루를 따른다'는 말이 거짓이 된다.
- *   4) 급락 매수는 없다 — 이 모드는 공시된 북을 따라가는 것이 목적이다.
+ *   4) 급락 매수·손절·익절 같은 자체 판단 규칙은 없다 — 공시된 북을 따라가는 것이 목적이다.
+ *
+ * 예외 하나: 내부자 Form 4 모드처럼 **매수 공시가 0건**이면 목표가 비어 북이 자동으로
+ * 현금 100%가 된다(사려는 종목이 없으므로). 매수 신호가 나오면 다음 스캔에서 그 종목을 산다.
  *
  * 정직한 표기: 13F 는 분기 말 기준이고 공시까지 최대 45일 걸린다. 카드에 기준일을 같이 띄운다.
  */
-import {
-  MIN_ORDER_USD,
-  applyPaperBuy,
-  round2,
-  round4,
-  type AssetClass,
-  type Position,
-} from './tripleEngine';
+import { MIN_ORDER_USD, applyPaperBuy, round2, round4, positionValueOf, type AssetClass, type Position } from './portfolio';
 import { guruAssetClassOf, guruSectorOf, type GuruTarget } from '../data/gurus';
 
-export type GuruTrack = 'GURU_CLONE' | 'GURU_DEFENSE';
+export type GuruTrack = 'GURU_CLONE';
 
-export type GuruAction = 'BUY_GURU_CLONE' | 'SELL_GURU_CLONE' | 'BUY_GURU_DEFENSE' | 'SELL_GURU_DEFENSE';
+export type GuruAction = 'BUY_GURU_CLONE' | 'SELL_GURU_CLONE';
 
-export type GuruReasonCode = 'GURU_BUILD' | 'GURU_REBALANCE' | 'GURU_SWITCH_EXIT';
+export type GuruReasonCode = 'GURU_BUILD' | 'GURU_REBALANCE' | 'GURU_SWITCH_EXIT' | 'GURU_RESIZE';
 
 export interface GuruQuoteView {
   price: number;
@@ -71,8 +68,6 @@ export interface GuruApplyResult {
   cash: number;
   positions: Position[];
   amount: number;
-  /** 매수 대금 중 SGOV 대기 자금에서 판 금액. */
-  fundedFromDefense: number;
 }
 
 export interface GuruPlanInput {
@@ -80,75 +75,63 @@ export interface GuruPlanInput {
   positions: Position[];
   quotes: Record<string, GuruQuoteView | undefined>;
   targets: GuruTarget[];
+  /**
+   * 투자 비중(0~1). 시그널 사유 문구에만 쓴다 — 목표 비중 자체는 targets 에 이미 반영돼 있다.
+   */
+  allocationRatio?: number;
   now?: Date;
 }
 
 export interface GuruPlanResult {
   signals: GuruSignal[];
-  /** 이 모드가 관리하는 자산(현금 + 클론 + SGOV/GLD)의 평가액. */
+  /** 모의 계좌 총자산(현금 + 클론 보유). */
   nav: number;
-  /** 목표 비중 합(1.0) — 데이터가 비면 0. */
+  /** 목표 비중 합(= 투자 비중). 데이터가 비면 0. */
   targetSum: number;
+  /** 목표대로 맞춘 뒤의 주식 평가액과 현금 비중(%) — 화면 표기용. */
+  plannedStockPct: number;
+  plannedCashPct: number;
 }
 
-/** 이 모드가 관리하는 트랙인가. */
 export function isGuruTrack(track: string | undefined | null): track is GuruTrack {
-  return track === 'GURU_CLONE' || track === 'GURU_DEFENSE';
-}
-
-function isGuruPosition(p: Position): boolean {
-  return isGuruTrack(p.track);
+  return track === 'GURU_CLONE';
 }
 
 function clonePositions(positions: Position[]): Position[] {
   return positions.map((p) => ({ ...p }));
 }
 
-function positionValue(p: Position, prices: Record<string, number>): number {
-  const price = prices[p.ticker] ?? p.entryPrice;
-  return (Number(p.shares) || 0) * (Number(price) || 0);
-}
-
-/** (종목, 트랙) 평가액. */
-export function guruValueOf(
-  positions: Position[],
-  ticker: string,
-  track: string,
-  prices: Record<string, number>,
-): number {
-  return positions
-    .filter((p) => p.ticker === ticker && p.track === track)
-    .reduce((s, p) => s + positionValue(p, prices), 0);
-}
-
-/** 이 모드가 관리하는 자산의 총 평가액 — 다른 트랙(트리플·13F)은 제외한다. */
+/** 모의 계좌 총자산 — 현금 + 클론 보유. */
 export function guruNav(book: GuruBook, prices: Record<string, number>): number {
   const cash = Number(book.cash) || 0;
-  const held = book.positions.filter(isGuruPosition).reduce((s, p) => s + positionValue(p, prices), 0);
+  const held = book.positions
+    .filter((p) => isGuruTrack(p.track))
+    .reduce((s, p) => {
+      const price = prices[p.ticker] ?? p.entryPrice;
+      return s + (Number(p.shares) || 0) * (Number(price) || 0);
+    }, 0);
   return cash + held;
+}
+
+/** (종목) 평가액. */
+export function guruValueOf(positions: Position[], ticker: string, prices: Record<string, number>): number {
+  return positionValueOf(positions, ticker, 'GURU_CLONE', prices);
 }
 
 /**
  * 시그널 한 건을 모의 계좌에 반영한다(순수 함수 — 원본 book 을 바꾸지 않는다).
  *
- * · 매수: 현금이 모자라면 방어 슬리브의 SGOV 대기 자금을 먼저 판다.
- * · 매도: 해당 (종목, 트랙) 을 신호 가격으로 판다.
+ * · 매수: 현금이 모자라면 현금 한도까지만 산다(방어 슬리브에서 끌어오지 않는다).
+ * · 매도: 해당 종목을 신호 가격으로 판다. 대금은 그대로 현금이 된다.
  * · $50(MIN_ORDER_USD) 미만 매수는 수수료 손해라 건너뛴다.
  */
 export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruApplyResult {
   const price = Number(input.price);
   const requested = Number(input.amount);
-  const prices = input.prices ?? {};
   const startCash = Number(book.cash) || 0;
   const startPositions = clonePositions(book.positions);
 
-  const fail = (): GuruApplyResult => ({
-    ok: false,
-    cash: startCash,
-    positions: startPositions,
-    amount: 0,
-    fundedFromDefense: 0,
-  });
+  const fail = (): GuruApplyResult => ({ ok: false, cash: startCash, positions: startPositions, amount: 0 });
 
   if (!(price > 0) || !(requested > 0)) return fail();
 
@@ -170,52 +153,17 @@ export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruAppl
       if (remain > 1e-8) kept.push({ ...p, shares: remain });
     }
     if (!(proceeds > 0)) return fail();
-    return { ok: true, cash: startCash + proceeds, positions: kept, amount: proceeds, fundedFromDefense: 0 };
+    return { ok: true, cash: startCash + proceeds, positions: kept, amount: proceeds };
   }
 
   // ---- BUY ----
-  let cash = startCash;
-  let positions = clonePositions(startPositions);
-  let fundedFromDefense = 0;
-
-  if (cash < requested) {
-    const shortfall = requested - cash;
-    const kept: Position[] = [];
-    let raised = 0;
-    for (const p of positions) {
-      if (raised >= shortfall - 1e-9 || p.track !== 'GURU_DEFENSE' || p.ticker !== 'SGOV') {
-        kept.push(p);
-        continue;
-      }
-      const unit = prices[p.ticker] ?? p.entryPrice;
-      if (!(unit > 0)) {
-        kept.push(p);
-        continue;
-      }
-      const room = shortfall - raised;
-      const takeValue = Math.min((Number(p.shares) || 0) * unit, room);
-      if (!(takeValue > 0)) {
-        kept.push(p);
-        continue;
-      }
-      const sellShares = takeValue / unit;
-      raised += takeValue;
-      const remain = (Number(p.shares) || 0) - sellShares;
-      if (remain > 1e-8) kept.push({ ...p, shares: remain });
-    }
-    if (raised > 0) {
-      cash += raised;
-      fundedFromDefense = raised;
-      positions = kept;
-    }
-  }
-
+  const cash = startCash;
   const take = Math.min(requested, cash);
   if (!(take >= MIN_ORDER_USD)) return fail();
 
-  const next = applyPaperBuy(positions, {
+  const next = applyPaperBuy(startPositions, {
     ticker: input.ticker,
-    track: input.track as Position['track'],
+    track: input.track,
     assetClass: input.assetClass ?? guruAssetClassOf(input.ticker),
     sector: input.sector ?? guruSectorOf(input.ticker),
     funded: take,
@@ -223,12 +171,12 @@ export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruAppl
     openedAt: input.at ?? new Date().toISOString(),
   });
 
-  return { ok: true, cash: cash - take, positions: next, amount: take, fundedFromDefense };
+  return { ok: true, cash: cash - take, positions: next, amount: take };
 }
 
 /**
  * 한 번의 스캔에서 만들 시그널 목록.
- * 순서: ① 목표에 없는 이전 구루 종목 청산 ② 목표 초과 매도 ③ 부족 매수(방어 슬리브 먼저).
+ * 순서: ① 목표에 없는 이전 구루 종목 청산 ② 목표 초과 매도 ③ 부족분 매수.
  * 각 시그널은 계획 안에서 즉시 book 에 반영해 뒤 시그널의 금액이 앞 시그널과 겹치지 않는다.
  */
 export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
@@ -247,7 +195,6 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
 
   const push = (draft: {
     action: GuruAction;
-    track: GuruTrack;
     ticker: string;
     side: 'BUY' | 'SELL';
     amount: number;
@@ -258,7 +205,7 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     if (!(price > 0) || !(draft.amount > 0)) return false;
     const res = applyGuruSignal(book, {
       side: draft.side,
-      track: draft.track,
+      track: 'GURU_CLONE',
       ticker: draft.ticker,
       amount: draft.amount,
       price,
@@ -266,18 +213,16 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
       prices,
     });
     if (!res.ok || !(res.amount > 0)) return false;
-    const reasonParams: Record<string, number | string> = { ...(draft.reasonParams ?? {}) };
-    if (res.fundedFromDefense > 0) reasonParams.defenseUsd = round2(res.fundedFromDefense);
     signals.push({
       action: draft.action,
-      track: draft.track,
+      track: 'GURU_CLONE',
       ticker: draft.ticker,
       side: draft.side,
       amount: round2(res.amount),
       price,
       shares: round4(res.amount / price),
       reasonCode: draft.reasonCode,
-      reasonParams,
+      reasonParams: { ...(draft.reasonParams ?? {}) },
       assetClass: guruAssetClassOf(draft.ticker),
       sector: guruSectorOf(draft.ticker),
       at,
@@ -286,18 +231,15 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     return true;
   };
 
-  const targetOf = (ticker: string, track: GuruTrack) =>
-    input.targets.find((t) => t.ticker === ticker && t.track === track);
+  const targetOf = (ticker: string) => input.targets.find((t) => t.ticker === ticker);
 
-  // ---- ① 목표에 없는 이전 구루 종목 청산(모드·구루 전환) ----
+  // ---- ① 목표에 없는 이전 구루 종목 청산(구루 전환 · 목표에서 빠진 종목) ----
   for (const pos of clonePositions(book.positions)) {
-    if (pos.track !== 'GURU_CLONE') continue;
-    if (targetOf(pos.ticker, 'GURU_CLONE')) continue;
+    if (targetOf(pos.ticker)) continue;
     const price = prices[pos.ticker];
     if (!(price > 0)) continue;
     push({
       action: 'SELL_GURU_CLONE',
-      track: 'GURU_CLONE',
       ticker: pos.ticker,
       side: 'SELL',
       amount: (Number(pos.shares) || 0) * price,
@@ -305,44 +247,63 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     });
   }
 
-  if (!input.targets.length) return { signals, nav, targetSum };
+  if (!input.targets.length) {
+    const held = guruNav({ cash: 0, positions: book.positions }, prices);
+    const navNow = Math.max(1e-9, nav);
+    return {
+      signals,
+      nav,
+      targetSum,
+      plannedStockPct: (held / navNow) * 100,
+      plannedCashPct: ((book.cash / navNow) * 100),
+    };
+  }
 
   // ---- ② 초과분 매도 ----
   for (const t of input.targets) {
-    const current = guruValueOf(book.positions, t.ticker, t.track, prices);
+    const current = guruValueOf(book.positions, t.ticker, prices);
     const target = nav * t.weight;
     const over = current - target;
     if (over < band) continue;
     push({
-      action: t.track === 'GURU_CLONE' ? 'SELL_GURU_CLONE' : 'SELL_GURU_DEFENSE',
-      track: t.track,
+      action: 'SELL_GURU_CLONE',
       ticker: t.ticker,
       side: 'SELL',
       amount: over,
       reasonCode: 'GURU_REBALANCE',
-      reasonParams: { targetPct: round2(t.weight * 100), driftPct: round2((over / Math.max(1, nav)) * 100) },
+      reasonParams: {
+        targetPct: round2(t.weight * 100),
+        driftPct: round2((over / Math.max(1, nav)) * 100),
+        allocPct: round2((input.allocationRatio ?? targetSum) * 100),
+      },
     });
   }
 
-  // ---- ③ 부족분 매수 — 방어 슬리브(SGOV·GLD)를 먼저 채워 대기 자금을 만든다 ----
-  const buyOrder = [...input.targets].sort((a, b) => {
-    const rank = (t: GuruTarget) => (t.track === 'GURU_DEFENSE' ? 0 : 1);
-    return rank(a) - rank(b);
-  });
-  for (const t of buyOrder) {
-    const current = guruValueOf(book.positions, t.ticker, t.track, prices);
+  // ---- ③ 부족분 매수 — 현금이 재원이다(현금이 모자라면 현금 한도까지만) ----
+  for (const t of input.targets) {
+    const current = guruValueOf(book.positions, t.ticker, prices);
     const shortfall = nav * t.weight - current;
     if (shortfall < band) continue;
     push({
-      action: t.track === 'GURU_CLONE' ? 'BUY_GURU_CLONE' : 'BUY_GURU_DEFENSE',
-      track: t.track,
+      action: 'BUY_GURU_CLONE',
       ticker: t.ticker,
       side: 'BUY',
       amount: shortfall,
       reasonCode: current > 0 ? 'GURU_REBALANCE' : 'GURU_BUILD',
-      reasonParams: { targetPct: round2(t.weight * 100) },
+      reasonParams: {
+        targetPct: round2(t.weight * 100),
+        allocPct: round2((input.allocationRatio ?? targetSum) * 100),
+      },
     });
   }
 
-  return { signals, nav, targetSum };
+  const stock = guruNav({ cash: 0, positions: book.positions }, prices);
+  const navNow = Math.max(1e-9, nav);
+  return {
+    signals,
+    nav,
+    targetSum,
+    plannedStockPct: (stock / navNow) * 100,
+    plannedCashPct: (book.cash / navNow) * 100,
+  };
 }

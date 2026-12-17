@@ -1,43 +1,78 @@
 /// <reference types="node" />
 /**
- * 무인 자동매매 러너 — 세션 판정, DRY_RUN 의도 생성, 슬롯 중복 방지, 주문 상한.
+ * 무인 자동매매 러너(구루 전용, 2026-12-17) — 세션 판정, DRY_RUN 의도 생성, 슬롯 중복 방지,
+ * 투자 비중 반영, 주문 상한, 상태 화해.
  * 실제 네트워크·브로커 없이 돈다.
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   emptyState,
-  inferTrack,
   marketSession,
-  planOrders,
+  planOrdersDetailed,
   reconcileState,
   renderSummary,
   runAutoTrade,
   type AutoTradeState,
 } from '../src/lib/autoTrade/runner';
-import type { EngineEvent, Position } from '../src/engine/tripleEngine';
+import type { Position } from '../src/engine/portfolio';
+import type { GuruSignal } from '../src/engine/guruClone';
+import type { GuruProfile } from '../src/data/gurus';
 import { marketFixture } from './fixtures';
 
 const OPEN_MONDAY = new Date('2026-12-14T14:40:00Z'); // 09:40 ET (EST)
-const NVDA_DIP = {
-  NVDA: { price: 50, ma200: 200, peak1y: 250, prevHigh: 49, recentLow: 45, rsi14: 20 },
+
+/** 테스트용 구루 — AAPL 50% · KO 50% (실제 데이터 파일을 쓰지 않는다). */
+const GURU: GuruProfile = {
+  id: 'testguru',
+  name: { en: 'Test Guru', ko: '테스트 구루' },
+  fund: 'Test Fund',
+  fundShort: 'Test',
+  reportDate: '2026-09-30',
+  filedAt: '2026-11-14',
+  holdings: [
+    {
+      ticker: 'AAPL', issuer: 'Apple', weightPct: 50, valueUsd: 5e9, shares: 1e6, change: 'unchanged',
+      sharesDelta: 0, trend: [], estAvg: null, price: null, premiumPct: null,
+    },
+    {
+      ticker: 'KO', issuer: 'Coca-Cola', weightPct: 50, valueUsd: 5e9, shares: 1e6, change: 'unchanged',
+      sharesDelta: 0, trend: [], estAvg: null, price: null, premiumPct: null,
+    },
+  ],
+  holdingsTotal: 2,
+  coveragePct: 100,
+  positionCount: 2,
+  totalValueUsd: 1e10,
+  totalValueLabel: '$10.0B',
+  historySeries: [],
+  return13f: null,
+  kind: '13F',
+  cik: '0000000001',
+  stale: false,
+  warnings: [],
+  rank: 0,
 };
+
+const PRICES = { AAPL: 100, KO: 50 };
 
 function stateWith(positions: Position[], cash = 100_000): AutoTradeState {
   return { ...emptyState(cash, OPEN_MONDAY), positions };
 }
 
-const nvdaPosition: Position = {
-  id: 'p1',
-  track: 'LONG_400X',
-  ticker: 'NVDA',
-  assetClass: 'EQUITY',
-  sector: 'SEMICONDUCTOR',
-  shares: 10,
-  entryPrice: 100,
-  stopLow: 0,
-  trancheStep: 1,
-};
+function pos(ticker: string, shares: number, entryPrice: number): Position {
+  return {
+    id: `p_${ticker}`,
+    track: 'GURU_CLONE',
+    ticker,
+    assetClass: 'EQUITY',
+    sector: 'GENERAL',
+    shares,
+    entryPrice,
+    stopLow: 0,
+    trancheStep: 1,
+  };
+}
 
 test('세션: 평일 09:40 ET 는 open, 15:45 ET 는 close', () => {
   assert.equal(marketSession(OPEN_MONDAY).slot, 'open');
@@ -67,50 +102,73 @@ test('세션: 점심 시간은 실행 슬롯이 아니다', () => {
 });
 
 test('planOrders: 매도 먼저, 매수는 현금·상한 안에서', () => {
-  const events: EngineEvent[] = [
-    { track: 'LONG_400X', ticker: 'AAA', action: 'BUY_LONG_400X', amount: 5000, price: 100 },
-    { track: 'LONG_400X', ticker: 'BBB', action: 'TAKE_PROFIT_400X', shares: 10, price: 50 },
-    { track: 'PANDEMIC_VACCINE', ticker: 'CCC', action: 'ACCUMULATE_VACCINE_1', amount: 2000, price: 20 },
+  const signals: GuruSignal[] = [
+    { action: 'BUY_GURU_CLONE', track: 'GURU_CLONE', ticker: 'AAA', side: 'BUY', amount: 5_000, price: 100, shares: 50, reasonCode: 'GURU_BUILD', assetClass: 'EQUITY', sector: 'GENERAL', at: '' },
+    { action: 'SELL_GURU_CLONE', track: 'GURU_CLONE', ticker: 'BBB', side: 'SELL', amount: 500, price: 50, shares: 10, reasonCode: 'GURU_REBALANCE', assetClass: 'EQUITY', sector: 'GENERAL', at: '' },
+    { action: 'BUY_GURU_CLONE', track: 'GURU_CLONE', ticker: 'CCC', side: 'BUY', amount: 2_000, price: 20, shares: 100, reasonCode: 'GURU_BUILD', assetClass: 'EQUITY', sector: 'GENERAL', at: '' },
   ];
-  const planned = planOrders(events, {}, { cashUsd: 6000, minOrderNotional: 10, maxOrderUsd: 0 });
-  assert.equal(planned.length, 3);
-  assert.equal(planned[0].side, 'SELL');
-  assert.equal(planned[0].notional, 500);
-  assert.equal(planned[1].notional, 5000);
-  assert.equal(planned[2].notional, 1000); // 남은 현금 1000 으로 캡
+  const { orders, skipped } = planOrdersDetailed(signals, {}, { cashUsd: 6_000, minOrderNotional: 10, maxOrderUsd: 0 });
+  assert.equal(orders.length, 3);
+  assert.equal(skipped.length, 0);
+  assert.equal(orders[0].side, 'SELL');
+  assert.equal(orders[0].notional, 500);
+  assert.equal(orders[1].notional, 5_000);
+  assert.equal(orders[2].notional, 1_000); // 남은 현금 1,000 으로 캡
 });
 
 test('planOrders: 1회 주문 상한과 최소 주문', () => {
-  const events: EngineEvent[] = [{ track: 'LONG_400X', ticker: 'AAA', action: 'BUY_LONG_400X', amount: 5000, price: 100 }];
-  const capped = planOrders(events, {}, { cashUsd: 100_000, minOrderNotional: 10, maxOrderUsd: 1200 });
-  assert.equal(capped[0].notional, 1200);
-  const tiny = planOrders(events, {}, { cashUsd: 5, minOrderNotional: 10, maxOrderUsd: 0 });
-  assert.equal(tiny.length, 0);
+  const signals: GuruSignal[] = [
+    { action: 'BUY_GURU_CLONE', track: 'GURU_CLONE', ticker: 'AAA', side: 'BUY', amount: 5_000, price: 100, shares: 50, reasonCode: 'GURU_BUILD', assetClass: 'EQUITY', sector: 'GENERAL', at: '' },
+  ];
+  const capped = planOrdersDetailed(signals, {}, { cashUsd: 100_000, minOrderNotional: 10, maxOrderUsd: 1_200 });
+  assert.equal(capped.orders[0].notional, 1_200);
+  const tiny = planOrdersDetailed(signals, {}, { cashUsd: 5, minOrderNotional: 10, maxOrderUsd: 0 });
+  assert.equal(tiny.orders.length, 0);
+  assert.equal(tiny.skipped[0].reason, 'MIN_ORDER_USD');
 });
 
-test('DRY_RUN: NVDA 딥할인 1건 LONG 진입, 주문은 보내지 않음', async () => {
+test('DRY_RUN: 빈 계좌가 구루 목표 비중대로 매수 의도를 만들고 주문은 보내지 않는다', async () => {
   const result = await runAutoTrade({
     now: OPEN_MONDAY,
     provider: 'alpaca_paper',
     tradeMode: 'DRY_RUN',
     force: false,
     state: emptyState(100_000, OPEN_MONDAY),
-    market: marketFixture(NVDA_DIP),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   assert.equal(result.report.skipped, null);
-  assert.equal(result.report.intents.length, 1);
-  const intent = result.report.intents[0];
-  assert.equal(intent.ticker, 'NVDA');
-  assert.equal(intent.side, 'BUY');
-  assert.equal(intent.status, 'SIMULATED');
-  assert.ok(intent.notional >= 10_000 && intent.notional <= 20_000);
-  assert.equal(result.state.positions.length, 1);
-  assert.equal(result.state.positions[0].ticker, 'NVDA');
-  assert.ok(result.state.cashUsd < 90_000);
+  assert.equal(result.report.intents.length, 2);
+  for (const i of result.report.intents) {
+    assert.equal(i.side, 'BUY');
+    assert.equal(i.status, 'SIMULATED');
+    assert.ok(Math.abs(i.notional - 50_000) < 1);
+  }
+  assert.equal(result.state.positions.length, 2);
+  assert.ok(result.state.cashUsd < 1);
   assert.ok(result.state.slotRuns['2026-12-14:open']);
-  // BTC 4년 주기(2026 STRICT_NO_HOLD) — IBIT 진입 없음
-  assert.equal(result.report.intents.some((i) => i.ticker === 'IBIT'), false);
+  assert.equal(result.report.guruId, 'testguru');
+});
+
+test('DRY_RUN: 투자 비중 50%면 절반만 주식, 절반은 현금으로 남는다', async () => {
+  const result = await runAutoTrade({
+    now: OPEN_MONDAY,
+    provider: 'alpaca_paper',
+    tradeMode: 'DRY_RUN',
+    force: false,
+    state: emptyState(100_000, OPEN_MONDAY),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 50,
+    caps: { minOrderNotional: 10, maxOrderUsd: 0 },
+  });
+  const invested = result.report.intents.reduce((s, i) => s + i.notional, 0);
+  assert.ok(Math.abs(invested - 50_000) < 2, `invested=${invested}`);
+  assert.ok(Math.abs(result.state.cashUsd - 50_000) < 2);
+  assert.ok(Math.abs(result.report.cashPct - 50) < 1);
+  assert.ok(Math.abs(result.report.stockPct - 50) < 1);
 });
 
 test('같은 슬롯 두 번째 실행은 건너뛴다', async () => {
@@ -120,7 +178,9 @@ test('같은 슬롯 두 번째 실행은 건너뛴다', async () => {
     tradeMode: 'DRY_RUN',
     force: false,
     state: emptyState(100_000, OPEN_MONDAY),
-    market: marketFixture(NVDA_DIP),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   const second = await runAutoTrade({
@@ -129,7 +189,9 @@ test('같은 슬롯 두 번째 실행은 건너뛴다', async () => {
     tradeMode: 'DRY_RUN',
     force: false,
     state: first.state,
-    market: marketFixture(NVDA_DIP),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   assert.match(second.report.skipped ?? '', /이미 실행/);
@@ -143,68 +205,68 @@ test('장외 시간에는 force 없이 아무 것도 하지 않는다', async ()
     tradeMode: 'DRY_RUN',
     force: false,
     state: emptyState(100_000, OPEN_MONDAY),
-    market: marketFixture(NVDA_DIP),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   assert.ok(result.report.skipped);
   assert.equal(result.report.intents.length, 0);
 });
 
-test('+400% 익절: SELL 의도가 만들어진다', async () => {
-  const market = marketFixture({ NVDA: { price: 600, ma200: 200, rsi14: 50 } });
+test('구루 전환: 목표에 없는 종목은 SELL 의도가 만들어진다', async () => {
   const result = await runAutoTrade({
     now: OPEN_MONDAY,
     provider: 'alpaca_paper',
     tradeMode: 'DRY_RUN',
     force: false,
-    state: stateWith([nvdaPosition]),
-    market,
+    state: stateWith([pos('TSLA', 100, 400)], 0),
+    market: marketFixture({}, { ...PRICES, TSLA: 400 }),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   const sell = result.report.intents.find((i) => i.side === 'SELL');
   assert.ok(sell);
-  assert.equal(sell?.ticker, 'NVDA');
-  assert.equal(sell?.notional, 6000);
-  assert.equal(result.state.positions.length, 0);
+  assert.equal(sell?.ticker, 'TSLA');
+  assert.equal(sell?.notional, 40_000);
 });
 
 test('LIVE: 브로커 스냅샷으로 상태를 화해한다', () => {
-  const state = stateWith([nvdaPosition], 1000);
+  const state = stateWith([pos('AAPL', 10, 100)], 1_000);
   const { state: next, warnings } = reconcileState(state, {
     cashUsd: 500,
-    equityUsd: 6500,
+    equityUsd: 6_500,
     positions: [
-      { ticker: 'NVDA', qty: 8, avgPrice: 110, marketValue: 5280 },
-      { ticker: 'PFE', qty: 2, avgPrice: 25, marketValue: 50 },
+      { ticker: 'AAPL', qty: 8, avgPrice: 110, marketValue: 880 },
+      { ticker: 'KO', qty: 2, avgPrice: 50, marketValue: 100 },
     ],
   });
   assert.equal(next.cashUsd, 500);
   assert.equal(next.positions.length, 2);
-  const nvda = next.positions.find((p) => p.ticker === 'NVDA')!;
-  assert.equal(nvda.shares, 8);
-  assert.equal(nvda.entryPrice, 110);
-  const pfe = next.positions.find((p) => p.ticker === 'PFE')!;
-  assert.equal(pfe.track, 'PANDEMIC_VACCINE');
+  const aapl = next.positions.find((p) => p.ticker === 'AAPL')!;
+  assert.equal(aapl.shares, 8);
+  assert.equal(aapl.entryPrice, 110);
+  const ko = next.positions.find((p) => p.ticker === 'KO')!;
+  assert.equal(ko.track, 'GURU_CLONE');
   assert.equal(warnings.length, 1);
 });
 
-test('inferTrack: 백신 섹터는 PANDEMIC_VACCINE', () => {
-  assert.equal(inferTrack('PFE').track, 'PANDEMIC_VACCINE');
-  assert.equal(inferTrack('NVDA').track, 'LONG_400X');
-});
-
-test('renderSummary: 모드·NAV·주문이 보인다', async () => {
+test('renderSummary: 구루·비중·NAV·주문이 보인다', async () => {
   const result = await runAutoTrade({
     now: OPEN_MONDAY,
     provider: 'alpaca_paper',
     tradeMode: 'DRY_RUN',
     force: false,
     state: emptyState(100_000, OPEN_MONDAY),
-    market: marketFixture(NVDA_DIP),
+    market: marketFixture({}, PRICES),
+    guru: GURU,
+    allocationPct: 100,
     caps: { minOrderNotional: 10, maxOrderUsd: 0 },
   });
   const md = renderSummary(result.report);
   assert.match(md, /DRY_RUN/);
-  assert.match(md, /NVDA/);
-  assert.match(md, /BUY_LONG_400X/);
+  assert.match(md, /testguru/);
+  assert.match(md, /AAPL/);
+  assert.match(md, /BUY_GURU_CLONE/);
 });

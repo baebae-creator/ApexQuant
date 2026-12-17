@@ -6,24 +6,36 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DRIFT_THRESHOLD, MIN_ORDER_USD, isDriftOrder } from '../src/engine/tripleEngine';
+import { DRIFT_THRESHOLD, MIN_ORDER_USD, isDriftOrder } from '../src/engine/portfolio';
 import { planOrders, planOrdersDetailed } from '../src/lib/autoTrade/runner';
-import type { EngineEvent } from '../src/engine/tripleEngine';
+import type { GuruSignal } from '../src/engine/guruClone';
 
-const buy = (amount: number, ticker = 'AAA'): EngineEvent => ({
-  track: 'LONG_400X',
+const buy = (amount: number, ticker = 'AAA'): GuruSignal => ({
+  track: 'GURU_CLONE',
   ticker,
-  action: 'BUY_LONG_400X',
+  action: 'BUY_GURU_CLONE',
+  side: 'BUY',
   amount,
   price: 100,
+  shares: amount / 100,
+  reasonCode: 'GURU_BUILD',
+  assetClass: 'EQUITY',
+  sector: 'GENERAL',
+  at: '',
 });
 
-const sell = (shares: number, ticker = 'AAA'): EngineEvent => ({
-  track: 'LONG_400X',
+const sell = (shares: number, ticker = 'AAA'): GuruSignal => ({
+  track: 'GURU_CLONE',
   ticker,
-  action: 'TAKE_PROFIT_400X',
-  shares,
+  action: 'SELL_GURU_CLONE',
+  side: 'SELL',
+  amount: shares * 100,
   price: 100,
+  shares,
+  reasonCode: 'GURU_REBALANCE',
+  assetClass: 'EQUITY',
+  sector: 'GENERAL',
+  at: '',
 });
 
 test('가드 상수: $50 · 2%', () => {

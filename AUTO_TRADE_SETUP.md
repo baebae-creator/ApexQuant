@@ -1,7 +1,8 @@
 # ApexQuant 무인 자동매매 — 설정 가이드
 
-미국장이 열리는 평일에 GitHub Actions 가 자동으로 TripleEngine 을 돌리고,
-Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
+미국장이 열리는 평일에 GitHub Actions 가 **앱과 같은 구루 클론 엔진**을 돌리고,
+Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다. 방어 슬리브(SGOV·GLD)는 없고,
+고른 구루의 상위 15종목을 투자 비중(`ALLOC_PCT`)만큼만 따라가며 나머지는 현금으로 둡니다.
 **처음 상태는 `DRY_RUN`** 이고, Secret 하나(`TRADE_MODE=LIVE`)를 바꿔야 실제 주문이 나갑니다.
 
 ---
@@ -21,8 +22,8 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
 | 실행 시각 | 13:35 / 14:35 UTC (개장 슬롯), 19:45 / 20:45 UTC (마감 슬롯), 월~금 |
 | 실제 판정 | **미국 동부시간(ET)** 으로 09:30–12:00 = 개장 슬롯, 14:30–16:00 = 마감 슬롯. 슬롯당 하루 1회 |
 | 휴장 | 주말 + NYSE 휴장일 + 13:00 조기폐장일(마감 슬롯 생략) |
-| 유니버스 | 앱과 같은 12섹터 37종목 (`src/data/universe.ts`) |
-| 전략 | 앱과 같은 `GuruPickTripleEngine` — 5x Long(65%), 급락 반등(15%), 팬데믹 백신(15%), BTC 4년 주기 게이트, 현금/금 워터폴 |
+| 유니버스 | 고른 구루의 상위 15종목 + 보유 종목 (`src/data/gurus13f.generated.json`) |
+| 전략 | 앱과 같은 `planGuruClone` — `GURU_ID` 구루의 상위 15종목 × `ALLOC_PCT`%, 나머지 현금 |
 | 기록 | GitHub Actions **Step Summary** 표 + `.state/auto_trade.json`(캐시) |
 
 > GitHub 의 cron 은 UTC 라 서머타임 때 1시간 밀립니다. 그래서 두 시각을 모두 예약해 두고,
@@ -59,6 +60,8 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다.
 
 | Secret | 필수 | 값 | 설명 |
 |---|---|---|---|
+| `GURU_ID` | — | `buffett` 등 구루 id | 따라갈 구루. 없으면 `auto-trade.config.json` → 기본 `buffett` |
+| `ALLOC_PCT` | — | `100` | 내 자금 중 이 전략에 넣는 비율(%). 나머지는 현금. 없으면 설정 파일 → 100 |
 | `BROKER_PROVIDER` | ✅ | `alpaca_paper` / `alpaca_live` / `kis_paper` / `kis_live` | 어느 계좌로 보낼지 |
 | `TRADE_MODE` | ✅ | `DRY_RUN` / `LIVE` | **기본 DRY_RUN.** LIVE 로 바꿔야 실제 주문 |
 | `ALPACA_KEY_ID` | Alpaca | — | Paper/Live 키 |
@@ -93,7 +96,7 @@ gh secret set ALPACA_SECRET_KEY -R baebae-creator/ApexQuant
 1. Actions 탭 → **auto-trade** → **Run workflow**
 2. `provider` = `alpaca_paper`, `mode` = `DRY_RUN`, `force` = **체크하지 않음**(장중이 아니면 건너뜀)
 3. 실행 후 **Summary** 에서 확인:
-   - `Regime`, `Sector leader`, `BTC cycle`
+   - `Guru` · `Allocation` · `Cash %` · `Stock %`
    - 포지션 표(수량·평가·손익)
    - 주문 표 — `SIMULATED` 면 실제 전송 없음
 
@@ -111,12 +114,12 @@ gh secret set ALPACA_SECRET_KEY -R baebae-creator/ApexQuant
 ### 안전장치
 - 매도 주문을 먼저 보내고, 매수는 **브로커 현금 한도** 안에서만 보냅니다.
 - 매도 대금은 같은 실행의 매수 재원으로 쓰지 않습니다(보수적).
-- LIVE 시작 시 브로커 잔고를 읽어 상태와 화해합니다. 상태에 없던 보유는
-  `LONG_400X`(백신 섹터는 `PANDEMIC_VACCINE`)로 편입하고 **경고**를 남깁니다 — 한 번은 직접 확인하세요.
+- LIVE 시작 시 브로커 잔고를 읽어 상태와 화해합니다. 상태에 없던 보유는 구루 클론으로 편입하고
+  다음 스캔에서 목표 비중으로 재조정하며 **경고**를 남깁니다 — 한 번은 직접 확인하세요.
 - 상태 파일이 없는데 브로커에 보유가 있으면 **주문하지 않고 실패**합니다(트랙을 모르므로).
 - 키가 없거나 시세가 일부라도 비면 주문하지 않습니다.
-- 2026년은 BTC 4년 주기 `STRICT_NO_HOLD` — IBIT/크립토 신규 진입이 막힙니다.
-- 개인 계좌이므로 분기 성과보수(HWM) 정산은 돌리지 않습니다.
+- 미세 변동 가드 — $50 미만, 또는 계좌의 2% 미만 매수는 보내지 않습니다.
+- 구루를 바꾸면 이전 구루 종목은 전량 매도(SELL) 후 새 북을 삽니다.
 
 ---
 

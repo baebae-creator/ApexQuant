@@ -4,20 +4,21 @@ import { C, S, T } from '../theme';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import { padBottomOf, useSafeInsets } from '../lib/insets';
-import { fmtMoney, fmtPct } from '../lib/format';
+import { fmtMoney } from '../lib/format';
 import { DEFAULT_USD_KRW } from '../lib/fx';
-import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented, Stepper } from '../components/UI';
+import { Btn, Card, Divider, InfoNote, KeyValue, Pill, SectionTitle, Segmented } from '../components/UI';
 import { Icon } from '../components/Icon';
-import { StrategyRules } from '../components/StrategyRules';
+import { AllocationPicker } from '../components/AllocationPicker';
+import { GuruCard } from '../components/GuruCard';
+import { ExecutionPolicy } from '../components/ExecutionPolicy';
 
-const VERSION = '0.1.7'; // app.json·package.json 과 같은 값으로 둔다.
+const VERSION = '0.2.1'; // app.json·package.json 과 같은 값으로 둔다.
 
 export function SettingsScreen() {
   const {
     state,
     setLang,
     setCurrency,
-    setTuning,
     openPro,
     resetBook,
     replayOnboarding,
@@ -27,9 +28,7 @@ export function SettingsScreen() {
   const { t } = useI18n();
   const insets = useSafeInsets();
   const [confirmReset, setConfirmReset] = useState(false);
-  const tuning = state.tuning;
 
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
 
   return (
     <ScrollView
@@ -98,29 +97,12 @@ export function SettingsScreen() {
         </Card>
       </View>
 
-      {/* 전략 & 규칙 — 엔진 탭과 같은 값(자동 동기화) */}
+      {/* 전략 — 구루 하나 + 투자 비중 + 실행 정책 */}
       <View style={{ marginTop: 18 }}>
-        <StrategyRules />
-      </View>
-
-      {/* 전략 파라미터 */}
-      <View style={{ marginTop: 18 }}>
-        <SectionTitle label={t('settings.strategy').toUpperCase()} />
-        <Card pad={15}>
-          <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginBottom: 6 }]}>{t('settings.strategyNote')}</Text>
-          <Stepper label={t('settings.longMax')} value={tuning.longMaxPct} onChange={(v) => setTuning({ longMaxPct: v })} step={0.05} min={0.2} max={0.9} format={pct} />
-          <Divider />
-          <Stepper label={t('settings.bounceMax')} value={tuning.bounceMaxPct} onChange={(v) => setTuning({ bounceMaxPct: v })} step={0.05} min={0.05} max={0.4} format={pct} />
-          <Divider />
-          <Stepper label={t('settings.vaccineMax')} value={tuning.vaccineMaxPct} onChange={(v) => setTuning({ vaccineMaxPct: v })} step={0.05} min={0.05} max={0.4} format={pct} />
-          <Divider />
-          <Stepper label={t('settings.discount')} value={tuning.discountPct} onChange={(v) => setTuning({ discountPct: v })} step={0.01} min={0.05} max={0.6} format={pct} />
-          <Divider />
-          <Stepper label={t('settings.mmfRate')} value={tuning.mmfRate} onChange={(v) => setTuning({ mmfRate: v })} step={0.005} min={0} max={0.1} format={(v) => fmtPct(v * 100, 1, false)} />
-          <Text style={[T.meta, { fontSize: 9.5, marginTop: 8 }]}>
-            {t('engine.hwm')} {fmtMoney(state.book.hwm, state.currency)}
-          </Text>
-        </Card>
+        <SectionTitle label={t('settings.strategySel').toUpperCase()} />
+        <GuruCard />
+        <AllocationPicker />
+        <ExecutionPolicy />
       </View>
 
       {/* 정보 */}
@@ -131,7 +113,7 @@ export function SettingsScreen() {
           <Divider style={{ marginVertical: 6 }} />
           <KeyValue k={t('settings.quoteSource')} v={market?.offline ? t('engine.sourceCache') : t('engine.sourceYahoo')} />
           <Divider style={{ marginVertical: 6 }} />
-          <KeyValue k={t('settings.engineVersion')} v="GuruPickTripleEngine · BTC 4Y" />
+          <KeyValue k={t('settings.engineVersion')} v="GuruClone · 13F/13D/Form 4" />
           <Divider style={{ marginVertical: 6 }} />
           <KeyValue k={t('broker.kis')} v="KIS Open API" />
           <Text style={[T.meta, { fontSize: 9.5, marginTop: 8, lineHeight: 14 }]}>{t('settings.quoteSourceBody')}</Text>

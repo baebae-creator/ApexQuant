@@ -3,7 +3,11 @@
  *
  *   npx tsx scripts/auto_trade.ts
  *
+ * 앱과 같은 구루 클론 엔진을 돌린다(다른 전략 없음).
+ *
  * 읽는 환경변수(전부 GitHub Actions Secrets/Variables):
+ *   GURU_ID          따라갈 구루 id (기본 buffett, 예: wood · simons · consensus · insider)
+ *   ALLOC_PCT        내 자금 중 이 전략에 넣는 비율 % (기본 100, 나머지는 순수 현금)
  *   BROKER_PROVIDER  alpaca_paper | alpaca_live | kis_paper | kis_live   (기본 alpaca_paper)
  *   TRADE_MODE       DRY_RUN | LIVE                                     (기본 DRY_RUN)
  *   ALPACA_KEY_ID / ALPACA_SECRET_KEY
@@ -11,26 +15,18 @@
  *   TRADE_CAPITAL    (선택) 첫 실행 자본(USD). 없으면 브로커 현금을 쓴다.
  *   MAX_ORDER_USD    (선택) 1회 주문 상한(USD). 0 이면 엔진 상한만 적용.
  *   FORCE_RUN        (선택) 1 이면 장외·중복 슬롯 검사를 건너뛴다(수동 점검용).
- *   AUTO_TRADE_STATE (선택) 상태 파일 경로. 기본 .state/auto_trade.json (올빵은 .state/auto_trade_allin.json)
- *   STRATEGY         (선택) TRIPLE(기본, 기존 엔진) | ALLIN(올빵 전략: 현금 0·과잉하락 매집·비트코인 사이클·팬데믹)
- *   SEC_USER_AGENT   (ALLIN) SEC 공시 재무 요청용 연락처 "영문이름 이메일"
- *   PANDEMIC_DECLARED(ALLIN, 선택) WHO 팬데믹 선언일 YYYY-MM-DD. 넣으면 30일 안에 백신 바스켓 매수
- *   VACCINE_TICKERS  (ALLIN, 선택) 백신 후보 쉼표 목록. 기본 MRNA,NVAX,BNTX,INO,VXRT
+ *   AUTO_TRADE_STATE (선택) 상태 파일 경로. 기본 .state/auto_trade.json
+ *   STATE_SECRET     (선택) 넣으면 상태 파일을 암호화한다.
+ *   SUMMARY_DETAIL   (선택) minimal 이면 요약에서 금액·종목을 감춘다.
  *
  * 비밀값은 절대 출력하지 않는다. 상태 파일에는 주문·포지션만 남는다.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { UNIVERSE } from '../src/data/universe';
 import { loadMarket } from '../src/lib/quotes';
 import { AlpacaByoAdapter, KisByoAdapter } from '../src/lib/broker';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../src/lib/broker';
-import { emptyAllInState, renderAllInSummary, runAllIn, type AllInTradeState } from '../src/lib/autoTrade/allInRunner';
-import { ALLIN_INFRA, ALLIN_RULES, ALLIN_VACCINES } from '../src/engine/allIn';
-import type { Bars } from '../src/engine/bars';
-import { fetchBarsLive } from './backtest/data';
-import { fetchFundamentalsMap } from './backtest/fundamentals';
 import {
   emptyState,
   renderSummary,
@@ -41,12 +37,26 @@ import {
   type RunReport,
   type TradeMode,
 } from '../src/lib/autoTrade/runner';
+import { DEFAULT_GURU_ID, GURU_IDS, clampGuruAllocation, guruById, guruTickers, normalizeGuruId } from '../src/data/gurus';
 
 const env = process.env;
 const STATE_SECRET = env.STATE_SECRET ?? '';
 const SUMMARY_DETAIL: 'full' | 'minimal' = (env.SUMMARY_DETAIL ?? '').toLowerCase() === 'minimal' ? 'minimal' : 'full';
-const STRATEGY = (env.STRATEGY ?? 'TRIPLE').toUpperCase() === 'ALLIN' ? 'ALLIN' : 'TRIPLE';
-const BASE_STATE_PATH = env.AUTO_TRADE_STATE || path.join('.state', STRATEGY === 'ALLIN' ? 'auto_trade_allin.json' : 'auto_trade.json');
+/** 워크플로 YAML 은 GitHub App 권한 때문에 못 고칠 수 있다 — 저장소의 설정 파일로도 바꿀 수 있게 둔다. */
+function readRepoConfig(): { guruId?: string; allocationPct?: number } {
+  try {
+    const raw = fs.readFileSync(path.join(process.cwd(), 'auto-trade.config.json'), 'utf8');
+    const parsed = JSON.parse(raw) as { guruId?: string; allocationPct?: number };
+    return parsed ?? {};
+  } catch {
+    return {};
+  }
+}
+const REPO_CONFIG = readRepoConfig();
+const GURU_ID_RAW = normalizeGuruId((env.GURU_ID ?? REPO_CONFIG.guruId ?? DEFAULT_GURU_ID).trim());
+const GURU_ID = GURU_IDS.includes(GURU_ID_RAW) ? GURU_ID_RAW : DEFAULT_GURU_ID;
+const ALLOC_PCT = clampGuruAllocation(env.ALLOC_PCT ?? REPO_CONFIG.allocationPct ?? 100);
+const BASE_STATE_PATH = env.AUTO_TRADE_STATE || path.join('.state', 'auto_trade.json');
 const STATE_PATH = STATE_SECRET ? `${BASE_STATE_PATH}.enc` : BASE_STATE_PATH;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +64,7 @@ function fail(message: string): never {
   const summary = env.GITHUB_STEP_SUMMARY;
   if (summary) {
     try {
-      fs.appendFileSync(summary, `# ApexQuant auto-trade · ❌ FAILED\n\n${message}\n`);
+      fs.appendFileSync(summary, `# ApexQuant guru auto-trade · ❌ FAILED\n\n${message}\n`);
     } catch {
       // 요약 파일을 못 써도 종료는 한다.
     }
@@ -75,7 +85,7 @@ function parseProvider(raw: string | undefined): BrokerProvider {
 function parseMode(raw: string | undefined): TradeMode {
   const value = (raw ?? 'DRY_RUN').trim().toUpperCase();
   if (value !== 'DRY_RUN' && value !== 'LIVE') fail(`TRADE_MODE 은 DRY_RUN 또는 LIVE 입니다: '${value}'`);
-  return value;
+  return value as TradeMode;
 }
 
 function numberEnv(name: string, fallback: number): number {
@@ -122,76 +132,30 @@ async function readBrokerSnapshot(adapter: BrokerAdapter, provider: BrokerProvid
       })),
     };
   }
-  if (adapter instanceof KisByoAdapter) {
-    const balance = await adapter.getBalance();
-    if (!balance.ok || !balance.account) throw new Error(`KIS 잔고를 읽지 못했습니다: ${balance.error ?? 'unknown'}`);
-    const usdCash = balance.account.usdCash ?? 0;
-    const usdEval = balance.account.usdEvaluation ?? 0;
-    for (const w of balance.warnings) console.error(`[warn] ${w}`);
-    if (usdCash + usdEval <= 0) {
-      throw new Error(
-        'KIS 해외(미국) 예수금·평가가 0입니다. KIS 앱에서 달러로 환전했는지, 해외주식 서비스가 신청됐는지 확인하세요.',
-      );
-    }
-    return {
-      cashUsd: usdCash,
-      equityUsd: usdCash + usdEval,
-      positions: balance.positions
-        .filter((p) => p.market === 'US')
-        .map((p) => ({ ticker: p.ticker, qty: p.qty, avgPrice: p.avgPrice, marketValue: p.marketValue })),
-    };
-  }
-  throw new Error(`지원하지 않는 브로커: ${provider}`);
-}
-
-function readState(): AutoTradeState | null {
-  const parse = (json: string): AutoTradeState | null => {
-    try {
-      const parsed = JSON.parse(json) as AutoTradeState;
-      if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.positions)) return null;
-      return { ...emptyState(0), ...parsed, version: 1 };
-    } catch {
-      return null;
-    }
+  if (!(adapter instanceof KisByoAdapter)) throw new Error(`지원하지 않는 브로커입니다: ${provider}`);
+  const bal = await adapter.getBalance();
+  if (!bal.ok || !bal.account) throw new Error(`KIS 잔고를 읽지 못했습니다: ${bal.error ?? 'unknown'}`);
+  const rate = bal.account.usdKrw && bal.account.usdKrw > 0 ? bal.account.usdKrw : Number(env.USD_KRW || 0) || 1400;
+  const usdCash = Number.isFinite(bal.account.usdCash) ? Number(bal.account.usdCash) : 0;
+  const krwCash = (Number(bal.account.cash) || 0) / rate;
+  const usdEval = Number.isFinite(bal.account.usdEvaluation) ? Number(bal.account.usdEvaluation) : 0;
+  return {
+    cashUsd: usdCash + krwCash,
+    equityUsd: usdEval + usdCash + krwCash,
+    positions: bal.positions
+      .filter((p) => p.market === 'US')
+      .map((p) => ({
+        ticker: p.ticker,
+        qty: p.qty,
+        avgPrice: p.avgPrice,
+        marketValue: p.marketValue,
+      })),
   };
-  try {
-    const raw = fs.readFileSync(STATE_PATH, 'utf8');
-    const state = parse(STATE_SECRET ? decryptState(raw) : raw);
-    if (state) return state;
-  } catch {
-    // 다음 경로(암호화 전 평문 파일)를 시도한다.
-  }
-  if (STATE_SECRET && STATE_PATH !== BASE_STATE_PATH) {
-    try {
-      const plain = fs.readFileSync(BASE_STATE_PATH, 'utf8');
-      const migrated = parse(plain);
-      if (migrated) console.error('[state] 기존 평문 상태를 읽어 암호화 상태로 이어갑니다.');
-      return migrated;
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
-function writeState(state: AutoTradeState): void {
-  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-  const json = `${JSON.stringify(state, null, 2)}\n`;
-  const payload = STATE_SECRET ? encryptState(json) : json;
-  const tmp = `${STATE_PATH}.tmp`;
-  fs.writeFileSync(tmp, payload, 'utf8');
-  fs.renameSync(tmp, STATE_PATH);
-  // STATE_SECRET 을 나중에 켠 경우, 평문 파일이 캐시에 남지 않게 지운다.
-  if (STATE_SECRET && STATE_PATH !== BASE_STATE_PATH) {
-    try {
-      fs.rmSync(BASE_STATE_PATH, { force: true });
-    } catch {
-      // 무시
-    }
-  }
-}
-
-/** 공개 저장소의 Actions 캐시는 누구나 내려받을 수 있다 — 상태는 STATE_SECRET 으로 암호화한다. */
+// ---------------------------------------------------------------------------
+// 상태 파일 — 선택적으로 암호화(STATE_SECRET)
+// ---------------------------------------------------------------------------
 function encryptState(plain: string): string {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
@@ -218,27 +182,38 @@ function decryptState(raw: string): string {
   return Buffer.concat([decipher.update(Buffer.from(envlp.data, 'base64')), decipher.final()]).toString('utf8');
 }
 
-async function fetchMarket() {
-  attemptLoop: for (let attempt = 0; attempt < 2; attempt++) {
-    const market = await loadMarket(
-      UNIVERSE.map((u) => u.ticker),
-      { force: true, light: false },
-    );
+function readState(): AutoTradeState | null {
+  try {
+    const raw = fs.readFileSync(STATE_PATH, 'utf8');
+    const parsed = JSON.parse(STATE_SECRET ? decryptState(raw) : raw) as AutoTradeState;
+    return parsed?.version === 2 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeState(state: AutoTradeState): void {
+  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
+  const json = `${JSON.stringify(state, null, 2)}\n`;
+  fs.writeFileSync(`${STATE_PATH}.tmp`, STATE_SECRET ? encryptState(json) : json, 'utf8');
+  fs.renameSync(`${STATE_PATH}.tmp`, STATE_PATH);
+}
+
+/** 구루 북 종목 + 보유 종목의 실시간 시세 — 하나라도 비면 주문하지 않는다. */
+async function fetchMarket(symbols: string[]) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const market = await loadMarket(symbols, { force: true, light: false });
     if (!market.offline) {
-      const missing = UNIVERSE.filter((u) => {
-        const q = market.quotes[u.ticker];
+      const missing = symbols.filter((t) => {
+        const q = market.quotes[t];
         return !q || q.source !== 'yahoo' || !(q.price > 0);
-      }).map((u) => u.ticker);
+      });
       if (missing.length) throw new Error(`Yahoo 시세가 비어 있습니다: ${missing.join(', ')}`);
-      if (market.spx.source !== 'yahoo' || market.vix.source !== 'yahoo') {
-        throw new Error('S&P500 / VIX 시세를 받지 못했습니다.');
-      }
       return market;
     }
     if (attempt === 0) {
       console.error('[warn] Yahoo 시세 일부 실패 — 8초 뒤 한 번 더 시도합니다.');
       await sleep(8000);
-      continue attemptLoop;
     }
   }
   throw new Error('Yahoo 시세를 받지 못했습니다(부분 실패 또는 차단). 시세 없는 상태로는 주문하지 않습니다.');
@@ -271,101 +246,16 @@ async function submitWithPolling(adapter: BrokerAdapter, intent: OrderIntent): P
   return { ...result, message: `${result.message} (체결 확인 대기 — 다음 실행에서 잔고로 확인)` };
 }
 
-// ---------------------------------------------------------------------------
-// 올빵 전략(STRATEGY=ALLIN)
-// ---------------------------------------------------------------------------
-function readAllInState(): AllInTradeState | null {
-  try {
-    const raw = fs.readFileSync(STATE_PATH, 'utf8');
-    const parsed = JSON.parse(STATE_SECRET ? decryptState(raw) : raw) as AllInTradeState;
-    return parsed?.version === 2 && parsed.strategy === 'ALLIN' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeAllInState(state: AllInTradeState): void {
-  fs.mkdirSync(path.dirname(STATE_PATH), { recursive: true });
-  const json = `${JSON.stringify(state, null, 2)}\n`;
-  fs.writeFileSync(`${STATE_PATH}.tmp`, STATE_SECRET ? encryptState(json) : json, 'utf8');
-  fs.renameSync(`${STATE_PATH}.tmp`, STATE_PATH);
-}
-
-async function mainAllIn(): Promise<void> {
-  const provider = parseProvider(env.BROKER_PROVIDER);
-  const tradeMode = parseMode(env.TRADE_MODE);
-  const force = env.FORCE_RUN === '1' || env.FORCE_RUN === 'true';
-  const now = new Date();
-  console.log(`ApexQuant 올빵 전략 · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`);
-
-  const adapter = buildAdapter(provider);
-  if (tradeMode === 'LIVE' && !adapter) fail('LIVE 실행인데 브로커 키가 없습니다.');
-  const broker = tradeMode === 'LIVE' ? await readBrokerSnapshot(adapter!, provider) : null;
-
-  let state = readAllInState();
-  if (!state) {
-    if (broker && broker.positions.length > 0) {
-      fail(`올빵 상태 파일이 없는데 브로커에 보유 ${broker.positions.length}종목이 있습니다. 어떤 트랙인지 알 수 없어 자동 편입하지 않습니다. 먼저 DRY_RUN 으로 확인하거나 보유를 정리하세요.`);
-    }
-    const capital = broker?.cashUsd && broker.cashUsd > 0 ? broker.cashUsd : numberEnv('TRADE_CAPITAL', tradeMode === 'DRY_RUN' ? 100_000 : 0);
-    if (!(capital > 0)) fail('첫 실행 자본이 0입니다. TRADE_CAPITAL(USD) 을 넣거나 브로커에 현금이 있어야 합니다.');
-    state = emptyAllInState(capital, now);
-  }
-
-  // 일봉(1년 반) · 비트코인 · 재무
-  const vaccines = (env.VACCINE_TICKERS || ALLIN_VACCINES.join(',')).split(",").map((s: string) => s.trim().toUpperCase()).filter(Boolean);
-  const from = new Date(now.getTime() - 550 * 86_400_000).toISOString().slice(0, 10);
-  const symbols = [...new Set([ALLIN_RULES.parkTicker, 'IBIT', ...ALLIN_INFRA, ...vaccines])];
-  const bars: Record<string, Bars> = {};
-  const prices: Record<string, number> = {};
-  const missing: string[] = [];
-  for (const s of symbols) {
-    const b = await fetchBarsLive(s, from);
-    if (!b || !b.dates.length) {
-      missing.push(s);
-      continue;
-    }
-    bars[s] = b;
-    prices[s] = b.close[b.close.length - 1];
-  }
-  if (!bars[ALLIN_RULES.parkTicker]) fail('SPY 시세를 받지 못했습니다. 시세 없이 주문하지 않습니다.');
-  if (missing.length) console.error(`[warn] 시세 없음: ${missing.join(', ')}`);
-  const btc = await fetchBarsLive('BTC-USD', from);
-  const fundamentals = await fetchFundamentalsMap(ALLIN_INFRA).catch((e) => {
-    console.error(`[warn] SEC 재무를 받지 못했습니다(${String(e)}). 오늘은 주식 매집 판단을 하지 않습니다.`);
-    return { data: {}, missing: ALLIN_INFRA };
-  });
-
-  const pandemic = env.PANDEMIC_DECLARED && /^\d{4}-\d{2}-\d{2}$/.test(env.PANDEMIC_DECLARED) ? [env.PANDEMIC_DECLARED] : [];
-  const result = await runAllIn({
-    now,
-    provider,
-    tradeMode,
-    force,
-    state,
-    market: { bars, fundamentals: fundamentals.data, btc, prices },
-    broker,
-    adapter,
-    submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,
-    caps: { minOrderNotional: numberEnv('MIN_ORDER_USD', 10), maxOrderUsd: numberEnv('MAX_ORDER_USD', 0) },
-    rules: { pandemics: [...ALLIN_RULES.pandemics, ...pandemic] },
-    vaccines,
-    log: SUMMARY_DETAIL === 'minimal' ? () => undefined : (line) => console.log(line),
-  });
-  writeAllInState(result.state);
-  const summary = renderAllInSummary(result.report);
-  console.log(summary);
-  if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-}
-
 async function main(): Promise<void> {
-  if (STRATEGY === 'ALLIN') return mainAllIn();
   const provider = parseProvider(env.BROKER_PROVIDER);
   const tradeMode = parseMode(env.TRADE_MODE);
   const force = env.FORCE_RUN === '1' || env.FORCE_RUN === 'true';
   const now = new Date();
+  const guru = guruById(GURU_ID);
 
-  console.log(`ApexQuant auto-trade · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`);
+  console.log(
+    `ApexQuant guru auto-trade · guru=${guru.id} · alloc=${ALLOC_PCT}% · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`,
+  );
 
   const adapter = buildAdapter(provider);
   if (tradeMode === 'LIVE' && !adapter) {
@@ -391,8 +281,7 @@ async function main(): Promise<void> {
     if (broker && broker.positions.length > 0) {
       fail(
         `상태 파일이 없는데 브로커에 보유 ${broker.positions.length}종목이 있습니다. ` +
-          '어떤 트랙(5x Long/급락반등/백신)인지 알 수 없어 자동 편입하지 않습니다. ' +
-          '먼저 DRY_RUN 으로 상태를 만들거나, 보유를 정리한 뒤 다시 실행하세요.',
+          '구루 클론으로 편입하려면 먼저 DRY_RUN 으로 상태를 만들거나, 보유를 정리한 뒤 다시 실행하세요.',
       );
     }
     const capital = broker?.cashUsd && broker.cashUsd > 0 ? broker.cashUsd : numberEnv('TRADE_CAPITAL', tradeMode === 'DRY_RUN' ? 100_000 : 0);
@@ -403,8 +292,16 @@ async function main(): Promise<void> {
     console.log(SUMMARY_DETAIL === 'minimal' ? '[state] 새 상태 생성' : `[state] 새 상태 생성 · cash=$${capital.toFixed(2)}`);
   }
 
-  const market = await fetchMarket();
+  const symbols = [
+    ...new Set([
+      ...guruTickers(guru, ALLOC_PCT),
+      ...state.positions.map((p) => p.ticker),
+      ...(broker?.positions.map((p) => p.ticker) ?? []),
+    ]),
+  ];
+  const market = await fetchMarket(symbols);
   console.log(`[market] quotes=${Object.keys(market.quotes).length} · usdKrw=${market.usdKrw.toFixed(1)}`);
+
   const result = await runAutoTrade({
     now,
     provider,
@@ -412,6 +309,8 @@ async function main(): Promise<void> {
     force,
     state,
     market,
+    guru,
+    allocationPct: ALLOC_PCT,
     broker,
     adapter,
     submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,
@@ -447,21 +346,27 @@ async function main(): Promise<void> {
     SUMMARY_DETAIL === 'minimal'
       ? {
           skipped: report.skipped,
+          guruId: report.guruId,
+          allocationPct: report.allocationPct,
           provider: report.provider,
           mode: report.mode,
           session: report.session,
-          eventCount: report.events,
+          signalCount: report.signals,
           positionCount: report.positions.length,
           intents: report.intents.map((i) => ({ side: i.side, status: i.status, ok: i.ok })),
           warningCount: report.warnings.length,
         }
       : {
           skipped: report.skipped,
+          guruId: report.guruId,
+          allocationPct: report.allocationPct,
           provider: report.provider,
           mode: report.mode,
           session: report.session,
           nav: report.nav,
           cash: report.cash,
+          stockPct: report.stockPct,
+          cashPct: report.cashPct,
           positions: report.positions.length,
           intents: report.intents.map((i) => ({
             side: i.side,

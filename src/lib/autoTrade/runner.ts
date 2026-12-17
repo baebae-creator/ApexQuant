@@ -1,33 +1,18 @@
 /**
- * 무인 자동매매 러너 — GitHub Actions 크론이 부르는 순수 로직.
+ * 무인 자동매매 러너 — GitHub Actions 크론이 부르는 순수 로직(2026-12-17 구루 전용).
  *
- * ■ 기본(출시) 러너 — `scripts/auto_trade.ts` 의 STRATEGY 기본값 TRIPLE 이 이 파일을 쓴다.
- *   엔진은 src/engine/tripleEngine.ts(앱과 같은 코드) 하나뿐이다.
- *   `STRATEGY=ALLIN` 배치(실험·레거시)는 이 파일이 아니라 allInRunner.ts 로 간다.
- *   이 러너와 allInRunner 는 세션 판정·상태 파일·주문 로그 타입만 공유한다.
- *
- * · 시장 세션(미국 동부시간·휴장일·조기폐장)을 판정하고, 같은 슬롯은 하루 한 번만 돈다.
- * · TripleEngine 을 저장된 종이계좌 상태로 복원해 스캔하고, 시그널을 주문 의도로 바꾼다.
- * · DRY_RUN 은 주문을 보내지 않고 의도만 감사 로그에 남긴다. LIVE 만 어댑터로 전송한다.
- * · 매도 주문을 먼저 보내고, 매수는 보유 현금·주문 상한 안에서만 보낸다.
- * · 파일·네트워크·비밀값은 이 모듈에 없다(CLI 가 주입한다) — 단위 테스트가 쉽도록.
+ * 앱과 **같은 엔진**(`src/engine/guruClone.ts`)을 쓴다. 다른 전략 러너는 없다.
+ *   · 고른 구루(`GURU_ID`)의 최신 13F 상위 종목을 `ALLOC_PCT`%만큼만 따라가고,
+ *     나머지는 현금으로 둔다(SGOV·GLD 같은 방어 슬리브 없음).
+ *   · 시장 세션(미국 동부시간·휴장일·조기폐장)을 판정하고, 같은 슬롯은 하루 한 번만 돈다.
+ *   · 시그널을 주문 의도로 바꿔 매도 먼저, 매수는 현금·주문 상한 안에서만 보낸다.
+ *   · DRY_RUN 은 주문을 보내지 않고 의도만 감사 로그에 남긴다. LIVE 만 어댑터로 전송한다.
+ *   · 파일·네트워크·비밀값은 이 모듈에 없다(CLI 가 주입한다) — 단위 테스트가 쉽도록.
  */
-import {
-  GuruPickTripleEngine,
-  defaultStrategyConfig,
-  DRIFT_THRESHOLD,
-  isDriftOrder,
-  MIN_ORDER_USD,
-  type AssetClass,
-  type BtcCycleAction,
-  type EngineEvent,
-  type Position,
-  type StrategyConfig,
-  type Track,
-} from '../../engine/tripleEngine';
-import { BY_TICKER } from '../../data/universe';
+import { MIN_ORDER_USD, isDriftOrder, portfolioValue, type Position } from '../../engine/portfolio';
+import { applyGuruSignal, planGuruClone, type GuruQuoteView, type GuruSignal } from '../../engine/guruClone';
+import { guruAssetClassOf, guruSectorOf, guruTargets, type GuruProfile } from '../../data/gurus';
 import type { MarketData } from '../quotes';
-import { buildRecords, buildSnapshots, isActionable, isBuyEvent, quarterLabelOf, regimeOf, type RegimeInfo } from '../strategy';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
 
 export type BrokerProvider = 'alpaca_paper' | 'alpaca_live' | 'kis_paper' | 'kis_live';
@@ -62,30 +47,23 @@ export interface OrderLog {
 }
 
 export interface AutoTradeState {
-  version: 1;
+  version: 2;
   cashUsd: number;
   positions: Position[];
   hwm: number;
-  lastAccrualDay: string | null;
   /** 'YYYY-MM-DD:open' → 마지막 실행 시각(ISO). 같은 슬롯 중복 실행 방지. */
   slotRuns: Record<string, string>;
   lastRunAt: string | null;
   createdAt: string;
   orders: OrderLog[];
-  /** 연초 NAV — 자동매매 상태 기록용. */
-  yearStartNav?: number;
-  yearStartYear?: number;
-  /** 폐지된 영구 보유(25%) 트랙을 심은 해 — 옛 상태 호환용. */
-  foreverTechYear?: number;
 }
 
 export function emptyState(cashUsd: number, now = new Date()): AutoTradeState {
   return {
-    version: 1,
+    version: 2,
     cashUsd,
     positions: [],
     hwm: cashUsd,
-    lastAccrualDay: null,
     slotRuns: {},
     lastRunAt: null,
     createdAt: now.toISOString(),
@@ -198,15 +176,6 @@ export interface PlanOptions {
   navUsd?: number;
 }
 
-/** 주문 계획(기존 호출부용) — 배열만 돌려준다. 가드는 planOrdersDetailed 참고. */
-export function planOrders(
-  events: EngineEvent[],
-  prices: Record<string, number>,
-  opts: PlanOptions,
-): PlannedOrder[] {
-  return planOrdersDetailed(events, prices, opts).orders;
-}
-
 export interface SkippedOrder {
   ticker: string;
   side: 'BUY' | 'SELL';
@@ -215,72 +184,74 @@ export interface SkippedOrder {
   reason: 'MIN_ORDER_USD' | 'DRIFT' | 'NO_PRICE';
 }
 
-/** 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적).
- *
- * 미세 변동 가드(2026-12-13) — `MIN_ORDER_USD`($50) 미만은 양쪽 모두 건너뛰고,
- * 매수는 `DRIFT_THRESHOLD`(2%) 미만이면 건너뛴다(수수료 누수 방지). 청산은 금액 하한만 본다.
- * 왜 빠졌는지 로그·Actions 요약에 남길 수 있도록 건너뛴 주문을 함께 돌려준다.
+/**
+ * 매도 먼저, 매수는 남은 현금 안에서. 매도 대금은 같은 실행의 매수 재원으로 쓰지 않는다(보수적).
+ * 미세 변동 가드 — `MIN_ORDER_USD`($50) 미만은 양쪽 모두 건너뛰고,
+ * 매수는 포트폴리오 2% 미만이면 건너뛴다(수수료 누수 방지). 청산은 금액 하한만 본다.
  */
-
 export function planOrdersDetailed(
-  events: EngineEvent[],
+  signals: GuruSignal[],
   prices: Record<string, number>,
   opts: PlanOptions,
 ): { orders: PlannedOrder[]; skipped: SkippedOrder[] } {
-  const actionable = events.filter(isActionable);
-  const ranked = [...actionable].sort((a, b) => {
-    const rank = (e: EngineEvent) => (isBuyEvent(e) ? 1 : 0);
-    return rank(a) - rank(b);
-  });
+  const ranked = [...signals].sort((a, b) => Number(a.side === 'BUY') - Number(b.side === 'BUY'));
   const planned: PlannedOrder[] = [];
   const skipped: SkippedOrder[] = [];
   let cashLeft = Math.max(0, opts.cashUsd);
   const floor = Math.max(opts.minOrderNotional, MIN_ORDER_USD);
 
-  for (const e of ranked) {
-    const price = Number(e.price ?? prices[e.ticker] ?? 0);
-    const side: 'BUY' | 'SELL' = isBuyEvent(e) ? 'BUY' : 'SELL';
+  for (const s of ranked) {
+    const price = Number(s.price ?? prices[s.ticker] ?? 0);
+    const buying = s.side === 'BUY';
     if (!(price > 0)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: 0, reason: 'NO_PRICE' });
+      skipped.push({ ticker: s.ticker, side: s.side, action: s.action, notional: 0, reason: 'NO_PRICE' });
       continue;
     }
-    const buying = side === 'BUY';
-    let notional = buying ? Number(e.amount ?? 0) : Number(e.shares ?? 0) * price;
+    let notional = Number(s.amount ?? 0);
     if (buying && opts.maxOrderUsd > 0) notional = Math.min(notional, opts.maxOrderUsd);
     if (buying) notional = Math.min(notional, cashLeft);
     if (!(notional >= floor)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'MIN_ORDER_USD' });
+      skipped.push({
+        ticker: s.ticker,
+        side: s.side,
+        action: s.action,
+        notional: Math.round(notional * 100) / 100,
+        reason: 'MIN_ORDER_USD',
+      });
       continue;
     }
     if (buying && isDriftOrder(notional, opts.navUsd ?? 0)) {
-      skipped.push({ ticker: e.ticker, side, action: e.action, notional: Math.round(notional * 100) / 100, reason: 'DRIFT' });
+      skipped.push({
+        ticker: s.ticker,
+        side: s.side,
+        action: s.action,
+        notional: Math.round(notional * 100) / 100,
+        reason: 'DRIFT',
+      });
       continue;
     }
     if (buying) cashLeft -= notional;
     planned.push({
-      ticker: e.ticker,
-      side,
-      action: e.action,
-      track: String(e.track),
+      ticker: s.ticker,
+      side: s.side,
+      action: s.action,
+      track: s.track,
       notional: Math.round(notional * 100) / 100,
       price,
-      qty: e.shares ? Number(e.shares) : undefined,
+      qty: s.shares ? Number(s.shares) : undefined,
     });
   }
   return { orders: planned, skipped };
 }
 
+/** 주문 계획(기존 호출부용) — 배열만 돌려준다. */
+export function planOrders(signals: GuruSignal[], prices: Record<string, number>, opts: PlanOptions): PlannedOrder[] {
+  return planOrdersDetailed(signals, prices, opts).orders;
+}
+
 // ---------------------------------------------------------------------------
 // 상태 화해 — LIVE 에서는 브로커가 진실이다.
 // ---------------------------------------------------------------------------
-export function inferTrack(ticker: string): { track: Track; assetClass: AssetClass; sector: string } {
-  const seed = BY_TICKER[ticker];
-  if (seed?.sector === 'VACCINE_BIO') {
-    return { track: 'PANDEMIC_VACCINE', assetClass: seed.assetClass, sector: seed.sector };
-  }
-  return { track: 'LONG_400X', assetClass: seed?.assetClass ?? 'EQUITY', sector: seed?.sector ?? 'GENERAL' };
-}
-
 export function reconcileState(
   state: AutoTradeState,
   snapshot: BrokerSnapshot,
@@ -307,19 +278,18 @@ export function reconcileState(
   for (const broker of snapshot.positions) {
     const key = broker.ticker.toUpperCase();
     if (used.has(key) || broker.qty <= 0) continue;
-    const inferred = inferTrack(broker.ticker);
     next.push({
       id: `adopt_${key}_${Date.now().toString(36)}`,
-      track: inferred.track,
+      track: 'GURU_CLONE',
       ticker: broker.ticker,
-      assetClass: inferred.assetClass,
-      sector: inferred.sector,
+      assetClass: guruAssetClassOf(broker.ticker),
+      sector: guruSectorOf(broker.ticker),
       shares: broker.qty,
       entryPrice: broker.avgPrice > 0 ? broker.avgPrice : broker.marketValue / Math.max(broker.qty, 1e-9),
       stopLow: 0,
       trancheStep: 1,
     });
-    warnings.push(`${broker.ticker} 는 앱 상태에 없던 보유분이라 ${inferred.track} 로 편입했습니다(수동 확인 권장).`);
+    warnings.push(`${broker.ticker} 는 상태에 없던 보유분이라 구루 클론으로 편입했습니다(다음 스캔에서 목표 비중으로 재조정).`);
   }
 
   return {
@@ -343,13 +313,16 @@ export interface RunInput {
   force: boolean;
   state: AutoTradeState;
   market: MarketData;
+  /** 따라갈 구루 — 앱과 같은 `src/data/gurus.ts` 프로필. */
+  guru: GuruProfile;
+  /** 투자 비중(%) — 내 자금 중 이 전략에 넣는 비율. 나머지는 현금. */
+  allocationPct: number;
   /** LIVE 에서는 필수 — 시작 시 화해용. */
   broker?: BrokerSnapshot | null;
   adapter?: BrokerAdapter | null;
   /** 주문 전송 함수(테스트 주입). 없으면 adapter.submitOrder. */
   submit?: (intent: OrderIntent) => Promise<OrderResult>;
   caps: { minOrderNotional: number; maxOrderUsd: number };
-  config?: StrategyConfig;
   log?: (line: string) => void;
 }
 
@@ -379,19 +352,17 @@ export interface RunReport {
   finishedAt: string;
   session: SessionInfo;
   skipped: string | null;
+  guruId: string;
+  allocationPct: number;
   nav: number;
   cash: number;
+  stockPct: number;
+  cashPct: number;
   hwm: number;
-  regime: RegimeInfo | null;
-  vix: number;
-  btcRule: BtcCycleAction | null;
-  leader: string | null;
-  runnerUp: string | null;
-  candidates: number;
   positions: PositionRow[];
-  events: number;
+  signals: number;
   intents: OrderOutcome[];
-  /** 미세 변동·최소 금액 때문에 내보내지 않은 주문(2026-12-13 가드). */
+  /** 미세 변동·최소 금액 때문에 내보내지 않았거나, 현금이 모자라 건너뛴 주문. */
   skippedOrders: SkippedOrder[];
   warnings: string[];
 }
@@ -415,17 +386,15 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     finishedAt: startedAt,
     session,
     skipped: null,
+    guruId: input.guru.id,
+    allocationPct: input.allocationPct,
     nav: input.state.cashUsd,
     cash: input.state.cashUsd,
+    stockPct: 0,
+    cashPct: 100,
     hwm: input.state.hwm,
-    regime: null,
-    vix: 0,
-    btcRule: null,
-    leader: null,
-    runnerUp: null,
-    candidates: 0,
     positions: [],
-    events: 0,
+    signals: 0,
     intents: [],
     skippedOrders: [],
     warnings: [],
@@ -457,50 +426,40 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     warnings.push(...rec.warnings);
   }
 
-  const market = input.market;
-  const records = buildRecords(market);
-  const regime = regimeOf(market);
-  const cfg = input.config ?? defaultStrategyConfig(Math.max(1000, state.cashUsd + state.positions.reduce((s, p) => s + p.shares * p.entryPrice, 0)));
-  const engine = GuruPickTripleEngine.fromState(cfg, state.cashUsd, state.positions);
-  engine.hwmEngine.highWaterMark = Math.max(state.hwm, cfg.totalCapital);
-  engine.refreshFromRawRecords(records);
-  const candidates = engine.scorer.selectTopCandidates(records);
-  const snapshots = buildSnapshots(market, candidates, regime, input.now);
-  const etDate = session.etDate;
-  const year = Number(etDate.slice(0, 4));
-
   const prices: Record<string, number> = {};
-  for (const s of snapshots) prices[s.ticker] = s.price;
+  const quotes: Record<string, GuruQuoteView | undefined> = {};
+  for (const [ticker, q] of Object.entries(input.market.quotes)) {
+    if (q && q.price > 0) {
+      prices[ticker] = q.price;
+      quotes[ticker] = { price: q.price };
+    }
+  }
 
-  // 버핏식 매도(5배 익절 · 고평가 절반 · 해자 붕괴)는 엔진이 끝마다 판정한다.
-  // 2026-12-13 영구 보유 씨앗은 폐지 — cfg.foreverTechSeedRatio = 0 이라 사지 않는다.
-  const yearStartNav =
-    state.yearStartYear === year && typeof state.yearStartNav === 'number'
-      ? state.yearStartNav
-      : engine.portfolioValue(prices);
-
-  // TripleEngine step — 분기 말 성과보수(HWM)는 개인 계좌에서 의미가 없어 정산하지 않는다.
-  const accrued = state.lastAccrualDay !== etDate;
-  const step = engine.step(snapshots, year, quarterLabelOf(input.now), false, undefined, {
-    accrueInterest: accrued,
+  const navBefore = portfolioValue(state.cashUsd, state.positions, prices);
+  const plan = planGuruClone({
+    cash: state.cashUsd,
+    positions: state.positions,
+    quotes,
+    targets: guruTargets(input.guru, input.allocationPct),
+    allocationRatio: input.allocationPct / 100,
     now: input.now,
   });
+  base.signals = plan.signals.length;
 
-  const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : engine.cash;
-  const navForPlan = engine.portfolioValue(prices);
-  const plan = planOrdersDetailed(step.events, prices, {
-    // DRY_RUN 은 엔진이 이미 현금·트랙 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
+  const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : state.cashUsd;
+  const planOrdersResult = planOrdersDetailed(plan.signals, prices, {
+    // DRY_RUN 은 계획이 이미 현금 한도를 지킨 결과를 그대로 기록한다(이중 삭감 방지).
     cashUsd: input.tradeMode === 'LIVE' ? liveCash : Number.MAX_SAFE_INTEGER,
     minOrderNotional: input.caps.minOrderNotional,
     maxOrderUsd: input.tradeMode === 'LIVE' ? input.caps.maxOrderUsd : 0,
-    navUsd: navForPlan,
+    navUsd: navBefore,
   });
-  const planned = plan.orders;
-  base.skippedOrders = plan.skipped;
-  for (const s of plan.skipped) {
+  const planned = planOrdersResult.orders;
+  base.skippedOrders = planOrdersResult.skipped;
+  for (const s of planOrdersResult.skipped) {
     log(
       s.reason === 'DRIFT'
-        ? `[skip] ${s.side} ${s.ticker} $${s.notional} — 비중 ${(DRIFT_THRESHOLD * 100).toFixed(0)}% 미만(미세 변동)`
+        ? `[skip] ${s.side} ${s.ticker} $${s.notional} — 비중 2% 미만(미세 변동)`
         : s.reason === 'MIN_ORDER_USD'
           ? `[skip] ${s.side} ${s.ticker} $${s.notional} — 최소 주문 $${MIN_ORDER_USD} 미만`
           : `[skip] ${s.side} ${s.ticker} — ${s.reason}`,
@@ -545,6 +504,21 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     await new Promise((r) => setTimeout(r, 180));
   }
 
+  // 전송한 주문을 상태(모의 원장)에도 같은 금액으로 반영한다 — 다음 실행의 계획이 현실과 맞도록.
+  let live = { cash: state.cashUsd, positions: state.positions };
+  for (const o of outcomes) {
+    const res = applyGuruSignal(live, {
+      side: o.side,
+      track: 'GURU_CLONE',
+      ticker: o.ticker,
+      amount: o.notional,
+      price: o.price,
+      prices,
+      at: new Date().toISOString(),
+    });
+    if (res.ok && res.amount > 0) live = { cash: res.cash, positions: res.positions };
+  }
+
   const nowIso = new Date().toISOString();
   const orders = [
     ...state.orders,
@@ -564,33 +538,26 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     })),
   ].slice(-200);
 
-  const nav = engine.portfolioValue(prices);
+  const nav = portfolioValue(live.cash, live.positions, prices);
+  const stock = nav > 0 ? portfolioValue(0, live.positions, prices) : 0;
   const nextState: AutoTradeState = {
     ...state,
-    cashUsd: engine.cash,
-    positions: engine.positions,
+    cashUsd: live.cash,
+    positions: live.positions,
     hwm: Math.max(state.hwm, nav),
-    lastAccrualDay: accrued ? etDate : state.lastAccrualDay,
     slotRuns: pruneSlots({ ...state.slotRuns, [slotKey]: nowIso }, input.now),
     lastRunAt: nowIso,
     orders,
-    yearStartNav,
-    yearStartYear: year,
-    foreverTechYear: state.foreverTechYear,
   };
 
   const report: RunReport = {
     ...base,
     nav: round2(nav),
-    cash: round2(engine.cash),
+    cash: round2(live.cash),
+    stockPct: round2(nav > 0 ? (stock / nav) * 100 : 0),
+    cashPct: round2(nav > 0 ? (live.cash / nav) * 100 : 100),
     hwm: round2(nextState.hwm),
-    regime,
-    vix: round2(market.vix.price),
-    btcRule: step.btcCycleRule,
-    leader: step.sectorLeadership.currentLeader,
-    runnerUp: step.sectorLeadership.runnerUp,
-    candidates: candidates.length,
-    positions: engine.positions.map((p) => {
+    positions: live.positions.map((p) => {
       const price = prices[p.ticker] ?? p.entryPrice;
       return {
         ticker: p.ticker,
@@ -601,7 +568,6 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
         pnlPct: p.entryPrice > 0 ? round2(((price - p.entryPrice) / p.entryPrice) * 100) : 0,
       };
     }),
-    events: step.events.length,
     intents: outcomes,
     warnings,
   };
@@ -634,9 +600,11 @@ export function providerBrokerId(provider: BrokerProvider) {
 export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'full'): string {
   const lines: string[] = [];
   const mode = report.mode === 'LIVE' ? '🔴 LIVE' : '🧪 DRY_RUN';
-  lines.push(`# ApexQuant auto-trade · ${mode}`);
+  lines.push(`# ApexQuant guru auto-trade · ${mode}`);
   lines.push('');
-  lines.push(`**Provider** \`${report.provider}\` · **ET** ${report.session.etDate} ${report.session.etTime} · **slot** ${report.session.slot ?? '—'}`);
+  lines.push(
+    `**Guru** \`${report.guruId}\` · **alloc** ${report.allocationPct}% · **Provider** \`${report.provider}\` · **ET** ${report.session.etDate} ${report.session.etTime} · **slot** ${report.session.slot ?? '—'}`,
+  );
   lines.push('');
   if (report.skipped) {
     lines.push(`> ⏭️ 건너뜀 — ${report.skipped}`);
@@ -647,9 +615,10 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
     // 공개 저장소의 Actions 로그·요약에는 금액과 종목을 남기지 않는다.
     lines.push('| 항목 | 값 |');
     lines.push('|---|---|');
-    lines.push(`| Regime | ${report.regime?.regime ?? '—'} |`);
+    lines.push(`| Guru | ${report.guruId} |`);
+    lines.push(`| Allocation | ${report.allocationPct}% |`);
     lines.push(`| Positions | ${report.positions.length} |`);
-    lines.push(`| Engine events | ${report.events} |`);
+    lines.push(`| Signals | ${report.signals} |`);
     lines.push(`| Orders | ${report.intents.length} |`);
     lines.push('');
     lines.push('## 주문 상태');
@@ -666,21 +635,18 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
   lines.push('| 항목 | 값 |');
   lines.push('|---|---|');
   lines.push(`| NAV | $${report.nav.toLocaleString('en-US')} |`);
-  lines.push(`| Cash | $${report.cash.toLocaleString('en-US')} |`);
+  lines.push(`| Cash | $${report.cash.toLocaleString('en-US')} (${report.cashPct.toFixed(1)}%) |`);
+  lines.push(`| Stock | ${report.stockPct.toFixed(1)}% (target ${report.allocationPct}%) |`);
   lines.push(`| HWM | $${report.hwm.toLocaleString('en-US')} |`);
-  lines.push(`| Regime | ${report.regime?.regime ?? '—'} (S&P vs 200d ${report.regime ? report.regime.spxVsMa200Pct.toFixed(1) : '—'}%, VIX ${report.vix}) |`);
-  lines.push(`| Sector leader | ${report.leader ?? '—'} / ${report.runnerUp ?? '—'} |`);
-  lines.push(`| BTC cycle | ${report.btcRule ?? '—'} |`);
-  lines.push(`| Candidates | ${report.candidates} |`);
-  lines.push(`| Engine events | ${report.events} |`);
+  lines.push(`| Signals | ${report.signals} |`);
   lines.push('');
   lines.push('## 포지션');
   if (!report.positions.length) lines.push('_없음_');
   else {
-    lines.push('| Ticker | Track | Shares | Price | Value | P&L |');
-    lines.push('|---|---|---:|---:|---:|---:|');
+    lines.push('| Ticker | Shares | Price | Value | P&L |');
+    lines.push('|---|---:|---:|---:|---:|');
     for (const p of report.positions) {
-      lines.push(`| ${p.ticker} | ${p.track} | ${p.shares} | $${p.price.toFixed(2)} | $${p.value.toLocaleString('en-US')} | ${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(2)}% |`);
+      lines.push(`| ${p.ticker} | ${p.shares} | $${p.price.toFixed(2)} | $${p.value.toLocaleString('en-US')} | ${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(2)}% |`);
     }
   }
   lines.push('');

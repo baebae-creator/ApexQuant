@@ -1,65 +1,72 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { C, S, T } from '../theme';
 import { useI18n } from '../i18n';
 import { useStore } from '../store';
 import {
-  GURU_CATEGORIES,
+  CLONE_TOP_N,
+  GURU_KINDS,
   GURU_PROFILES,
+  cloneHoldings,
+  guruById,
   overlapTickers,
   pickBi,
   searchGurus,
-  type GuruCategory,
+  type GuruHolding,
+  type GuruKind,
   type GuruProfile,
 } from '../data/gurus';
+import { fmtMoney } from '../lib/format';
 import { Card, Divider, Pill } from './UI';
 import { Icon } from './Icon';
+import { GuruAvatar } from './GuruAvatar';
+import { Sparkline } from './Charts';
 
-type SortKey = 'RECENT' | 'WEIGHT' | 'NAME';
+type SortKey = 'SIZE' | 'RECENT' | 'NAME';
+const PAGE = 20;
 
 const pct1 = (v: number) => `${v.toFixed(1)}%`;
-const usdB = (v: number) =>
-  v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${Math.round(v / 1e6)}M` : `$${Math.round(v)}`;
+const signedPct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+
+const CHANGE_TONE: Record<string, 'green' | 'red' | 'neutral' | 'blue'> = {
+  increase: 'green',
+  new: 'blue',
+  decrease: 'red',
+  unchanged: 'neutral',
+};
 
 /**
- * 구루 전략 라이브러리 — 21개 모드(19명 13F + 내부자 Form 4 + 컨센서스)를 한 화면에서 탐색한다.
+ * 구루 전략 라이브러리 — 구루픽(gurufollow)과 같은 실사 사진 + 전체 포트폴리오.
  *
- * · 카테고리 칩(가치·매크로·퀀트·행동주의·성장·내부자·컨센서스) + 검색(이름·펀드·티커·발행사)
- * · 정렬 — 최신 공시 / 상위 비중 / 이름
- * · 따라가기 → store.setGuru (모드도 GURU 로 바뀌고 다음 스캔에서 모의계좌가 재조정된다)
- * · 비교 — 2~3명을 골라 기준일·집중도·클론 백테스트·겹치는 종목을 나란히
- * · 자세히 — 전체 보유 표, 13D 공시, 공개 펀드 수익률, 백테스트, 한계 고지
+ * · 종류 칩(13F · 행동주의 13D · 내부자 Form 4 · 컨센서스) + 검색(이름·펀드·티커·발행사)
+ * · 정렬 — 13F 금액 / 최신 공시 / 이름
+ * · 따라가기 → store.setGuru (다음 스캔에서 상위 15종목을 투자 비중만큼 재조정)
+ * · 자세히 → 그 구루의 **전체 보유**(비중·13F 금액·증감·예상 평단가·괴리율·6분기 추이)와
+ *   13D 공시·Form 4 거래·6분기 13F 이력·13F 수익률
+ * · 비교 — 2~3명의 규모·집중도·수익률·겹치는 종목
  */
 export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) {
   const { t, lang } = useI18n();
-  const { mode, guruId, setGuru } = useStore();
+  const { guruId, setGuru } = useStore();
   const [open, setOpen] = useState(defaultOpen);
-  const [cat, setCat] = useState<GuruCategory | 'ALL'>('ALL');
+  const [kind, setKind] = useState<GuruKind | 'ALL'>('ALL');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<SortKey>('RECENT');
+  const [sort, setSort] = useState<SortKey>('SIZE');
   const [compare, setCompare] = useState<string[]>([]);
   const [detail, setDetail] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (defaultOpen) setOpen(true);
-  }, [defaultOpen]);
-
   const rows = useMemo(() => {
-    const list = searchGurus(q, cat);
+    const list = searchGurus(q, kind);
     const sorted = [...list];
-    if (sort === 'RECENT') {
-      sorted.sort((a, b) => Date.parse(b.filedAt ?? '1970-01-01') - Date.parse(a.filedAt ?? '1970-01-01'));
-    } else if (sort === 'WEIGHT') {
-      sorted.sort((a, b) => (b.holdings[0]?.weightPct ?? 0) - (a.holdings[0]?.weightPct ?? 0));
-    } else {
-      sorted.sort((a, b) => pickBi(a.name, lang).localeCompare(pickBi(b.name, lang)));
-    }
+    if (sort === 'SIZE') sorted.sort((a, b) => b.totalValueUsd - a.totalValueUsd);
+    else if (sort === 'RECENT') sorted.sort((a, b) => Date.parse(b.filedAt ?? '1970-01-01') - Date.parse(a.filedAt ?? '1970-01-01'));
+    else sorted.sort((a, b) => pickBi(a.name, lang).localeCompare(pickBi(b.name, lang)));
     return sorted;
-  }, [q, cat, sort, lang]);
+  }, [q, kind, sort, lang]);
 
-  const searching = q.trim().length > 0 || cat !== 'ALL';
+  const searching = q.trim().length > 0 || kind !== 'ALL';
   const shown = searching || open ? rows : rows.slice(0, 3);
-  const active = (p: GuruProfile) => mode === 'GURU' && p.id === guruId;
+  const active = (p: GuruProfile) => p.id === guruId;
   const toggleCompare = (id: string) =>
     setCompare((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id].slice(-3)));
 
@@ -75,7 +82,7 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
           <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} color={C.textSub} />
         </View>
       </Pressable>
-      <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 6 }]}>{t('guru.libraryBody')}</Text>
+      <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 6 }]}>{t('guru.libraryBody', { n: GURU_PROFILES.length })}</Text>
 
       {!open ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 9 }}>
@@ -106,19 +113,19 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
             ) : null}
           </View>
 
-          {/* 카테고리 */}
+          {/* 종류 */}
           <View style={styles.chipWrap}>
-            <Chip label={t('guru.catAll')} on={cat === 'ALL'} onPress={() => setCat('ALL')} />
-            {GURU_CATEGORIES.map((c) => (
-              <Chip key={c.key} label={t(c.labelKey)} on={cat === c.key} onPress={() => setCat(c.key)} />
+            <Chip label={t('guru.kindAll')} on={kind === 'ALL'} onPress={() => setKind('ALL')} />
+            {GURU_KINDS.map((k) => (
+              <Chip key={k.key} label={t(k.labelKey)} on={kind === k.key} onPress={() => setKind(k.key)} />
             ))}
           </View>
 
           {/* 정렬 */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
             <Text style={[T.meta, { fontSize: 9.5 }]}>SORT</Text>
+            <Chip label={t('guru.sortSize')} on={sort === 'SIZE'} onPress={() => setSort('SIZE')} small />
             <Chip label={t('guru.sortRecent')} on={sort === 'RECENT'} onPress={() => setSort('RECENT')} small />
-            <Chip label={t('guru.sortWeight')} on={sort === 'WEIGHT'} onPress={() => setSort('WEIGHT')} small />
             <Chip label={t('guru.sortName')} on={sort === 'NAME'} onPress={() => setSort('NAME')} small />
           </View>
 
@@ -143,14 +150,8 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
             </View>
           )}
 
-          {!searching && open ? (
-            <Pressable onPress={() => setOpen(false)} focusable={false} style={{ marginTop: 10, alignItems: 'center' }}>
-              <Text style={[T.tag, { color: C.blue }]}>{t('guru.collapse')}</Text>
-            </Pressable>
-          ) : null}
-
           <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 10, color: C.textFaint }]}>
-            {t('guru.applyNote')}
+            {t('guru.applyNote', { n: CLONE_TOP_N })}
           </Text>
         </>
       )}
@@ -192,34 +193,30 @@ function GuruRow({
   onDetail: () => void;
 }) {
   const { t, lang } = useI18n();
-  const top = p.holdings.slice(0, 4);
-  const date = p.reportDate ?? p.filedAt;
+  const top = p.holdings.slice(0, 3);
   return (
     <View style={[styles.row, active && { borderColor: C.greenLine, backgroundColor: C.greenBg }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+        <GuruAvatar id={p.id} name={p.name} kind={p.kind} lang={lang} size={44} ring={active} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-            <Text style={[T.bodySm, { color: C.text, fontWeight: '700', fontSize: 13 }]} numberOfLines={1}>
+            <Text style={[T.bodySm, { color: C.text, fontWeight: '700', fontSize: 13.5 }]} numberOfLines={1}>
               {pickBi(p.name, lang)}
             </Text>
-            <Pill label={t(GURU_CATEGORIES.find((c) => c.key === p.category)?.labelKey ?? 'guru.catAll')} tone="neutral" size="xs" />
             {active ? <Pill label={t('guru.following')} tone="green" size="xs" icon="check" /> : null}
             {p.stale ? <Pill label={t('guru.stale')} tone="amber" size="xs" /> : null}
-            {p.event13D ? <Pill label="13D" tone="purple" size="xs" /> : null}
+            {p.filings13d?.length ? <Pill label="13D" tone="purple" size="xs" /> : null}
           </View>
           <Text style={[T.meta, { fontSize: 10, marginTop: 1 }]} numberOfLines={1}>
-            {p.fund}
-            {date ? ` · ${date}` : ''}
-            {` · ${t('guru.positions', { n: p.positionCount })}`}
+            {p.fund} · {p.totalValueLabel} · {t('guru.positions', { n: p.positionCount })}
+          </Text>
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 1, color: C.textFaint }]} numberOfLines={1}>
+            {t(`guru.kind.${p.kind}`)} {p.reportDate ? `· ${p.reportDate}` : ''}
           </Text>
         </View>
       </View>
 
-      <Text style={[T.meta, { fontSize: 10.5, lineHeight: 15, marginTop: 5 }]} numberOfLines={2}>
-        {pickBi(p.style, lang)}
-      </Text>
-
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 7 }}>
         {top.map((h) => (
           <Pill key={h.ticker} label={`${h.ticker} ${pct1(h.weightPct)}`} tone="neutral" size="xs" />
         ))}
@@ -227,6 +224,7 @@ function GuruRow({
           <Pill label={`+${p.holdings.length - top.length}`} tone="outline" size="xs" />
         ) : null}
         <Pill label={t('guru.coverage', { pct: p.coveragePct.toFixed(1) })} tone="outline" size="xs" />
+        {p.return13f ? <Pill label={`1Y ${signedPct(p.return13f.oneYear)}`} tone={p.return13f.oneYear >= 0 ? 'green' : 'red'} size="xs" /> : null}
       </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
@@ -261,73 +259,143 @@ function GuruRow({
   );
 }
 
-/** 자세히 — 전체 보유 표·13D·공개 수익률·백테스트·한계. */
+/** 자세히 — 전체 포트폴리오·6분기 이력·13D·Form 4·한계. */
 function GuruDetail({ p }: { p: GuruProfile }) {
   const { t, lang } = useI18n();
-  const bt = p.bt;
-  const consYear = bt?.def30?.annual ?? bt?.pure?.annual;
+  const [showAll, setShowAll] = useState(false);
+  const rows = showAll ? p.holdings : p.holdings.slice(0, PAGE);
+  const values = p.historySeries.map((h) => h.v / 1e9);
+
   return (
     <View style={styles.detail}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <Text style={[T.micro, { fontSize: 8.5, flex: 1 }]}>{t('guru.targets').toUpperCase()}</Text>
-        <Text style={[T.meta, { fontSize: 8.5 }]}>{pickBi(p.tags, lang)}</Text>
+      {/* 13F 요약 */}
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        <MiniStat label={t('guru.colValue')} value={p.totalValueLabel} />
+        <MiniStat label={t('guru.colPositions')} value={String(p.positionCount)} />
+        <MiniStat
+          label={t('guru.return1y')}
+          value={p.return13f ? signedPct(p.return13f.oneYear) : '—'}
+          tone={p.return13f ? (p.return13f.oneYear >= 0 ? C.greenBright : C.redBright) : undefined}
+        />
+        <MiniStat
+          label={t('guru.returnQ')}
+          value={p.return13f ? signedPct(p.return13f.quarter) : '—'}
+          tone={p.return13f ? (p.return13f.quarter >= 0 ? C.greenBright : C.redBright) : undefined}
+        />
       </View>
-      {p.holdings.length === 0 ? (
-        <Text style={[T.meta, { fontSize: 10, lineHeight: 14, marginTop: 6 }]}>{t('guru.noHoldings')}</Text>
-      ) : (
-        <View style={{ marginTop: 5 }}>
-          {p.holdings.map((h) => (
-            <View key={h.ticker} style={styles.holdingRow}>
-              <Text style={[T.bodySm, { width: 58, color: C.text, fontWeight: '700', fontSize: 11.5 }]} numberOfLines={1}>
-                {h.ticker}
-              </Text>
-              <Text style={[T.meta, { flex: 1, fontSize: 9.5 }]} numberOfLines={1}>
-                {h.issuer}
-              </Text>
-              <Text style={[T.numSm, { fontSize: 11.5, color: C.textSub }]}>{pct1(h.weightPct)}</Text>
-              <Text style={[T.meta, { fontSize: 9, width: 62, textAlign: 'right' }]} numberOfLines={1}>
-                {h.valueUsd > 0 ? usdB(h.valueUsd) : '—'}
-              </Text>
-            </View>
-          ))}
-        </View>
-      )}
-      <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 5, color: C.amberBright }]} numberOfLines={3}>
-        {t('guru.coverageNote', { pct: p.coveragePct.toFixed(1) })}
-      </Text>
 
-      {p.event13D ? (
-        <View style={{ marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Icon name="alert" size={11} color={C.purple} />
-          <Text style={[T.meta, { fontSize: 9.5, flex: 1 }]} numberOfLines={2}>
-            {t('guru.event13d', { form: p.event13D.form, date: p.event13D.filedAt })}
-            {p.event13D.issuer || p.event13D.ticker
-              ? ` · ${t('guru.event13dTicker', { issuer: p.event13D.issuer ?? '', ticker: p.event13D.ticker ?? '—' })}`
-              : ''}
+      {values.length >= 2 ? (
+        <View style={{ marginTop: 8 }}>
+          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.aumTrend').toUpperCase()}</Text>
+          <View style={{ marginTop: 4 }}>
+            <Sparkline values={values} color={C.blue} height={30} strokeWidth={1.5} fill={false} />
+          </View>
+          <Text style={[T.meta, { fontSize: 8.5, marginTop: 3 }]} numberOfLines={1}>
+            {p.historySeries[0]?.d} → {p.historySeries[p.historySeries.length - 1]?.d} · {t('guru.aumUnit')}
           </Text>
         </View>
       ) : null}
 
-      {p.insiderBook?.length ? (
-        <View style={{ marginTop: 9 }}>
-          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.insiderTitle').toUpperCase()}</Text>
-          <Text style={[T.meta, { fontSize: 9.5, lineHeight: 13.5, marginTop: 3 }]} numberOfLines={3}>
-            {t('guru.insiderBody', { days: 730 })}
+      {/* 전체 보유 표 */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
+        <Text style={[T.micro, { fontSize: 8.5, flex: 1 }]}>{t('guru.fullBook').toUpperCase()}</Text>
+        <Pill label={t('guru.cloneTop', { n: CLONE_TOP_N })} tone="green" size="xs" />
+      </View>
+      {p.holdings.length === 0 ? (
+        <Text style={[T.meta, { fontSize: 10, lineHeight: 14, marginTop: 6 }]}>{t('guru.noHoldings')}</Text>
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5, paddingBottom: 3, borderBottomWidth: 1, borderBottomColor: C.border }}>
+            <Text style={[T.meta, { width: 62, fontSize: 8 }]}>{t('guru.colTicker')}</Text>
+            <Text style={[T.meta, { flex: 1, fontSize: 8 }]} numberOfLines={1}>
+              {t('guru.colIssuer')}
+            </Text>
+            <Text style={[T.meta, { width: 50, textAlign: 'right', fontSize: 8 }]}>{t('guru.colWeight')}</Text>
+          </View>
+          {rows.map((h, i) => (
+            <HoldingRow key={`${h.ticker}-${i}`} h={h} cloneIndex={i < CLONE_TOP_N} />
+          ))}
+          {p.holdings.length > PAGE ? (
+            <Pressable onPress={() => setShowAll((v) => !v)} focusable={false} style={{ marginTop: 6, alignItems: 'center' }}>
+              <Text style={[T.tag, { color: C.blue }]}>
+                {showAll ? t('guru.showLess') : t('guru.showMore', { n: p.holdings.length - PAGE })}
+              </Text>
+            </Pressable>
+          ) : null}
+          <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 5, color: C.amberBright }]} numberOfLines={3}>
+            {t('guru.coverageNote', { pct: p.coveragePct.toFixed(1) })}
           </Text>
-          {p.insiderBook.map((b) => (
-            <Text key={b.ticker} style={[T.meta, { fontSize: 9.5, marginTop: 2 }]} numberOfLines={1}>
-              {b.ticker} · {b.lastDate} · {b.people.join(', ')}
+        </>
+      )}
+
+      {/* 13D 공시 */}
+      {p.filings13d?.length ? (
+        <View style={{ marginTop: 9 }}>
+          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.filings13d').toUpperCase()}</Text>
+          {p.filings13d.slice(0, 5).map((f) => (
+            <Text key={`${f.accession ?? f.filedDate}-${f.ticker}`} style={[T.meta, { fontSize: 9.5, marginTop: 3 }]} numberOfLines={2}>
+              {f.form} · {f.filedDate} · {f.issuer}
+              {f.ticker ? ` (${f.ticker})` : ''}
+              {f.percent ? ` · ${f.percent.toFixed(1)}%` : ''}
             </Text>
           ))}
         </View>
       ) : null}
 
+      {/* Form 4 거래 */}
+      {p.form4?.transactions?.length ? (
+        <View style={{ marginTop: 9 }}>
+          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.form4Title').toUpperCase()}</Text>
+          <Text style={[T.meta, { fontSize: 9, marginTop: 2 }]} numberOfLines={2}>
+            {p.form4.issuer} · {p.form4.relationship} · {t('guru.form4Owned', { n: Math.round(p.form4.sharesOwned).toLocaleString('en-US') })}
+          </Text>
+          {p.form4.transactions.slice(0, 6).map((x, i) => (
+            <View key={`${x.date}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
+              <Text style={[T.meta, { width: 66, fontSize: 9 }]}>{x.date}</Text>
+              <Pill
+                label={x.code}
+                tone={x.code === 'P' ? 'green' : x.code === 'S' ? 'red' : 'neutral'}
+                size="xs"
+              />
+              <Text style={[T.meta, { flex: 1, fontSize: 9.5 }]} numberOfLines={1}>
+                {x.label} · {Math.round(x.shares).toLocaleString('en-US')}
+                {x.price > 0 ? ` @ $${x.price.toFixed(2)}` : ''}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {/* 구성원(컨센서스·13D 합성) */}
       {p.members?.length ? (
         <View style={{ marginTop: 9 }}>
-          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.consensusTitle').toUpperCase()}</Text>
-          {p.members.map((m) => (
-            <Text key={m.ticker} style={[T.meta, { fontSize: 9.5, marginTop: 2 }]} numberOfLines={1}>
-              {m.ticker} · {m.gurus.length}
+          <Text style={[T.micro, { fontSize: 8.5 }]}>
+            {p.kind === 'CONSENSUS' ? t('guru.consensusTitle') : t('guru.activistTitle')}
+          </Text>
+          {p.members.slice(0, 10).map((m) => (
+            <View key={m.ticker} style={styles.holdingRow}>
+              <Text style={[T.bodySm, { width: 60, color: C.text, fontWeight: '700', fontSize: 11 }]} numberOfLines={1}>
+                {m.ticker}
+              </Text>
+              <Text style={[T.meta, { flex: 1, fontSize: 9 }]} numberOfLines={2}>
+                {m.gurus.slice(0, 4).map((id) => pickBi(guruById(id).name, lang)).join(' · ')}
+                {m.gurus.length > 4 ? ` +${m.gurus.length - 4}` : ''}
+              </Text>
+              <Text style={[T.meta, { fontSize: 9, width: 64, textAlign: 'right' }]} numberOfLines={1}>
+                {m.note ?? `${m.gurus.length}`}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {/* 내부자 합성 모드 */}
+      {p.insiderBook?.length ? (
+        <View style={{ marginTop: 9 }}>
+          <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.insiderTitle').toUpperCase()}</Text>
+          {p.insiderBook.slice(0, 8).map((b) => (
+            <Text key={b.ticker} style={[T.meta, { fontSize: 9.5, marginTop: 2 }]} numberOfLines={2}>
+              {b.ticker} · {b.lastDate} · {b.people.join(', ')}
             </Text>
           ))}
         </View>
@@ -340,53 +408,28 @@ function GuruDetail({ p }: { p: GuruProfile }) {
         </Text>
       ) : null}
 
-      {bt?.def30 || bt?.pure ? (
+      {p.bt?.pure ? (
         <View style={{ marginTop: 8 }}>
           <Text style={[T.micro, { fontSize: 8.5 }]}>{t('guru.backtest').toUpperCase()}</Text>
-          <View style={{ flexDirection: 'row', gap: 6, marginTop: 5 }}>
-            {([['pure', bt?.pure], ['def30', bt?.def30]] as const)
-              .filter(([, r]) => !!r)
-              .map(([k, r]) => (
-                <View key={k} style={styles.btBox}>
-                  <Text style={[T.meta, { fontSize: 8.5 }]}>{k === 'pure' ? t('guru.btPure') : t('guru.btDef30')}</Text>
-                  <Text style={[T.numSm, { fontSize: 13, color: C.greenBright }]}>+{r!.cagrPct.toFixed(1)}%</Text>
-                  <Text style={[T.meta, { fontSize: 8.5, color: C.redBright }]}>
-                    {t('guru.btMdd')} {r!.mddPct.toFixed(1)}%
-                  </Text>
-                  <Text style={[T.meta, { fontSize: 8.5 }]}>
-                    {t('guru.btSharpe')} {r!.sharpe.toFixed(2)}
-                  </Text>
-                </View>
-              ))}
-          </View>
-          {consYear ? (
-            <Text style={[T.meta, { fontSize: 8.5, marginTop: 4 }]} numberOfLines={1}>
-              {Object.keys(consYear)
-                .slice(-12)
-                .map((y) => `${y.slice(2)} ${consYear[y] > 0 ? '+' : ''}${consYear[y]}`)
-                .join(' · ')}
-            </Text>
-          ) : null}
-          <Text style={[T.meta, { fontSize: 8.5, lineHeight: 12.5, marginTop: 4, color: C.amberBright }]} numberOfLines={3}>
-            {t('guru.btCaveat')}
+          <Text style={[T.meta, { fontSize: 9.5, marginTop: 3 }]} numberOfLines={1}>
+            {t('guru.btPure')} +{p.bt.pure.cagrPct.toFixed(2)}% · {t('guru.btMdd')} {p.bt.pure.mddPct.toFixed(1)}% ·{' '}
+            {t('guru.btSharpe')} {p.bt.pure.sharpe.toFixed(2)}
           </Text>
         </View>
       ) : (
         <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 8, color: C.textFaint }]} numberOfLines={2}>
-          {t('guru.btCaveat')}
+          {t('guru.noBacktest')}
         </Text>
       )}
 
-      {p.caveat ? (
+      {p.note ? (
         <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 6, color: C.textSub }]} numberOfLines={3}>
-          {pickBi(p.caveat, lang)}
+          {pickBi(p.note, lang)}
         </Text>
       ) : null}
-      {p.stale ? (
-        <Text style={[T.meta, { fontSize: 9, lineHeight: 13, marginTop: 4, color: C.amberBright }]} numberOfLines={2}>
-          {t('guru.staleBody', { date: p.reportDate ?? p.filedAt ?? '—' })}
-        </Text>
-      ) : null}
+      <Text style={[T.meta, { fontSize: 8.5, lineHeight: 12.5, marginTop: 4, color: C.amberBright }]} numberOfLines={3}>
+        {t('guru.btCaveat')}
+      </Text>
       {p.warnings.length ? (
         <Text style={[T.meta, { fontSize: 8.5, lineHeight: 12, marginTop: 4, color: C.textFaint }]} numberOfLines={2}>
           {p.warnings.join(' · ')}
@@ -396,7 +439,85 @@ function GuruDetail({ p }: { p: GuruProfile }) {
   );
 }
 
-/** 비교 — 2~3명의 기준일·집중도·백테스트·겹치는 종목. */
+function MiniStat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={[T.meta, { fontSize: 8, color: C.textFaint }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={[T.numSm, { fontSize: 12, marginTop: 1, color: tone ?? C.text }]} numberOfLines={1}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+/** 13F 금액은 수십억 달러라 좁은 칸에선 축약해 쓴다. */
+function compactUsd(v: number): string {
+  if (!(v > 0)) return '—';
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `$${(v / 1e3).toFixed(0)}K`;
+  return `$${Math.round(v)}`;
+}
+
+function HoldingRow({ h, cloneIndex }: { h: GuruHolding; cloneIndex: boolean }) {
+  const { t } = useI18n();
+  return (
+    <View style={styles.holdBlock}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Text style={[T.bodySm, { width: 62, color: C.text, fontWeight: '700', fontSize: 11.5 }]} numberOfLines={1}>
+          {h.ticker}
+        </Text>
+        <Text style={[T.meta, { flex: 1, minWidth: 0, fontSize: 9 }]} numberOfLines={1}>
+          {h.issuer}
+        </Text>
+        <Pill label={t(`guru.change.${h.change}`)} tone={CHANGE_TONE[h.change] ?? 'neutral'} size="xs" />
+        <Text
+          style={[T.numSm, { width: 50, textAlign: 'right', fontSize: 11, color: cloneIndex ? C.greenBright : C.textSub }]}
+          numberOfLines={1}
+        >
+          {h.weightPct.toFixed(2)}%
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 }}>
+        <View style={{ width: 62, height: 13 }}>
+          {h.trend.length >= 2 ? (
+            <Sparkline
+              values={h.trend}
+              color={h.trend[h.trend.length - 1] >= h.trend[0] ? C.green : C.red}
+              height={13}
+              strokeWidth={1.2}
+              fill={false}
+            />
+          ) : null}
+        </View>
+        <Text style={[T.meta, { flex: 1, minWidth: 0, fontSize: 8.5 }]} numberOfLines={1}>
+          {compactUsd(h.valueUsd)}
+        </Text>
+        <Text style={[T.meta, { width: 50, textAlign: 'right', fontSize: 8.5 }]} numberOfLines={1}>
+          {h.estAvg ? `$${h.estAvg.toFixed(0)}` : '—'}
+        </Text>
+        <Text
+          style={[
+            T.meta,
+            {
+              width: 50,
+              textAlign: 'right',
+              fontSize: 8.5,
+              color: h.premiumPct === null ? C.textFaint : h.premiumPct >= 0 ? C.greenBright : C.redBright,
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {h.premiumPct === null ? '—' : `${h.premiumPct >= 0 ? '+' : ''}${h.premiumPct.toFixed(0)}%`}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** 비교 — 2~3명의 규모·집중도·수익률·겹치는 종목. */
 function ComparePanel({ ids, onClear }: { ids: string[]; onClear: () => void }) {
   const { t, lang } = useI18n();
   const picked = ids.map((id) => GURU_PROFILES.find((p) => p.id === id)).filter((p): p is GuruProfile => !!p);
@@ -413,10 +534,12 @@ function ComparePanel({ ids, onClear }: { ids: string[]; onClear: () => void }) 
   }
   const rows: { key: string; value: (p: GuruProfile) => string }[] = [
     { key: 'guru.rowAsOf', value: (p) => (p.reportDate ?? p.filedAt ?? '—') },
-    { key: 'guru.rowPositions', value: (p) => String(p.positionCount) },
+    { key: 'guru.colValue', value: (p) => p.totalValueLabel },
+    { key: 'guru.rowPositions', value: (p) => p.positionCount.toLocaleString('en-US') },
     { key: 'guru.rowCoverage', value: (p) => `${p.coveragePct.toFixed(1)}%` },
-    { key: 'guru.rowCagr', value: (p) => (p.bt?.def30 ? `+${p.bt.def30.cagrPct.toFixed(1)}%` : '—') },
-    { key: 'guru.rowMdd', value: (p) => (p.bt?.def30 ? `${p.bt.def30.mddPct.toFixed(1)}%` : '—') },
+    { key: 'guru.return1y', value: (p) => (p.return13f ? signedPct(p.return13f.oneYear) : '—') },
+    { key: 'guru.rowCagr', value: (p) => (p.bt?.pure ? `+${p.bt.pure.cagrPct.toFixed(1)}%` : '—') },
+    { key: 'guru.rowMdd', value: (p) => (p.bt?.pure ? `${p.bt.pure.mddPct.toFixed(1)}%` : '—') },
     { key: 'guru.rowHistory', value: (p) => (p.history ? `${p.history.cagrPct.toFixed(1)}%` : '—') },
   ];
   return (
@@ -431,12 +554,13 @@ function ComparePanel({ ids, onClear }: { ids: string[]; onClear: () => void }) 
       <View style={{ flexDirection: 'row', marginTop: 7 }}>
         <View style={{ width: 74 }} />
         {picked.map((p) => (
-          <View key={p.id} style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[T.meta, { fontSize: 9.5, fontWeight: '700', color: C.text }]} numberOfLines={1}>
+          <View key={p.id} style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+            <GuruAvatar id={p.id} name={p.name} kind={p.kind} lang={lang} size={30} />
+            <Text style={[T.meta, { fontSize: 9.5, fontWeight: '700', color: C.text, marginTop: 3 }]} numberOfLines={1}>
               {pickBi(p.name, lang)}
             </Text>
             <Text style={[T.meta, { fontSize: 8, color: C.textFaint }]} numberOfLines={1}>
-              {p.fund}
+              {p.fundShort}
             </Text>
           </View>
         ))}
@@ -447,7 +571,7 @@ function ComparePanel({ ids, onClear }: { ids: string[]; onClear: () => void }) 
             {t(r.key)}
           </Text>
           {picked.map((p) => (
-            <Text key={p.id} style={[T.numSm, { flex: 1, fontSize: 10.5, color: C.text }]} numberOfLines={1}>
+            <Text key={p.id} style={[T.numSm, { flex: 1, fontSize: 10.5, color: C.text, textAlign: 'center' }]} numberOfLines={1}>
               {r.value(p)}
             </Text>
           ))}
@@ -522,14 +646,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: C.border,
   },
-  holdingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2 },
-  btBox: {
+  stat: {
     flex: 1,
     minWidth: 0,
     backgroundColor: C.surfaceAlt,
-    borderRadius: 9,
-    padding: 7,
+    borderRadius: 8,
+    paddingVertical: 5,
+    paddingHorizontal: 6,
   },
+  holdingRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 2.5 },
+  holdBlock: { paddingVertical: 3, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.04)' },
   compare: {
     marginTop: 10,
     padding: 10,
