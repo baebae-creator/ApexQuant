@@ -194,3 +194,37 @@ $ npm test
   close-based vs intraday-high dip basis, backtest-card numbers and annual-bar compounding.
 - Existing 163 tests unchanged and passing (triple engine, presets, BTC cycle, Buffett exits,
   position merge, broker contracts, allocation, briefing).
+
+## 9. 2026-12-17 — 주문 큐 · 13F 규모순 · 손절/MDD 리스크 가드 · 무인 엔진 연동 (0.2.3 · vc15)
+
+다섯 가지 구조적 결함/개선을 한 번에 고친 판이다.
+
+| # | 무엇 | 확인 방법 |
+|---|---|---|
+| 1 | 실계좌 주문 큐(`pendingOrders`) — 확인 대기 주문이 단건 덮어쓰기로 사라지던 버그 | `test/orderQueue.test.ts` 5건 · `shots/v023/queue_1of14_ko.png`(1/14 → 건너뛰기 → 1/13) |
+| 2 | 구루 라이브러리 기본 정렬 `13F 규모`(SIZE) + 사후 편향 고지 | `shots/v023/library_sort_size_ko.png`, `library_sort_cagr_notice_ko.png` |
+| 3 | 손절선(기본 −15%, 30일 쿨다운) · 계좌 MDD 서킷브레이커(기본 −20%) | `test/risk.test.ts` 11건 · `test/autoTrade.test.ts` 리스크 3건 · `shots/v023/engine_risk_ko.png`, `settings_risk_ko.png` |
+| 4 | 무인 엔진이 앱과 같은 구루·비중·리스크 설정을 읽고, 앱에서 설정 JSON 내보내기 | `auto-trade.config.json` · `src/lib/autoTradeConfig.ts` · `shots/v023/settings_autotrade_ko.png` |
+| 5 | `guru-sync.yml` 이 앱이 읽는 `gurus13f.generated.json`·`form4.generated.json` 을 갱신, 보유 변경이 있을 때만 커밋 | `scripts/sec/fetch_sec_13f.py`·`guru_form4_sync.py`·`holdings_changed.py` 스모크 실행 |
+
+```
+$ npx tsc --noEmit
+(no output, exit 0)
+
+$ npm test
+# tests 129
+# pass 129
+# fail 0
+
+$ python3 scripts/sec/fetch_sec_13f.py --only buffett,wood --out /tmp/x.json
+구루 2명 / 13F 보유 2명 … 저장 (/tmp/x.json, 5s)     # SEC·Yahoo 실데이터, 캐시 사용
+
+$ python3 scripts/sec/holdings_changed.py      # 시세만 바뀐 상태
+HOLDINGS_CHANGED=0
+$ (shares 한 줄 변경 후) python3 scripts/sec/holdings_changed.py
+HOLDINGS_CHANGED=1
+```
+
+- 리스크 가드는 앱 스캔(`planGuruClone`)·무인 러너(`runAutoTrade`)·리포트가 **같은 순수 함수**(`src/lib/strategy.ts`)를 쓴다.
+- 실계좌 주문은 확인 후 전송이 성공한 뒤에만 모의 계좌에 반영된다 → 건너뛰기/닫기로 두 계좌가 어긋나지 않는다.
+- 화면 촬영 스크립트: `scripts/shoot_v023.py` (`EXPO_PUBLIC_QA_OFFLINE=1 EXPO_PUBLIC_QA_QUEUE=1` 로 export 한 `dist` 사용).

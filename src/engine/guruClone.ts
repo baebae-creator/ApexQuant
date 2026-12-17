@@ -11,7 +11,12 @@
  *      비중을 낮추면 초과분만큼 팔아 현금이 늘고, 높이면 현금으로 더 산다.
  *   3) 구루를 바꿔 이전 구루의 종목이 목표에 없으면 전량 매도한다(GURU_SWITCH_EXIT).
  *      그렇지 않으면 옛 종목과 새 종목이 섞여 '그 구루를 따른다'는 말이 거짓이 된다.
- *   4) 급락 매수·손절·익절 같은 자체 판단 규칙은 없다 — 공시된 북을 따라가는 것이 목적이다.
+ *   4) 급락 매수·익절 같은 자체 판단 규칙은 없다 — 공시된 북을 따라가는 것이 목적이다.
+ *      다만 사용자가 켠 **리스크 가드** 두 개는 예외다(2026-12-17 추가).
+ *        · 손절선(stopLossPct) — 평단 대비 그 % 아래로 내려온 종목은 그 종목만 매도(GURU_STOP_LOSS).
+ *          판 종목은 쿨다운(noBuy) 동안 목표에서 빠져 다시 사지 않는다.
+ *        · MDD 서킷브레이커(blockBuys) — 계좌 고점 대비 낙폭이 한도를 넘으면 신규 매수만 멈춘다.
+ *          매도·손절은 계속 돈다(위험을 줄이는 주문은 막지 않는다).
  *
  * 예외 하나: 내부자 Form 4 모드처럼 **매수 공시가 0건**이면 목표가 비어 북이 자동으로
  * 현금 100%가 된다(사려는 종목이 없으므로). 매수 신호가 나오면 다음 스캔에서 그 종목을 산다.
@@ -35,7 +40,7 @@ export type GuruTrack = 'GURU_CLONE';
 
 export type GuruAction = 'BUY_GURU_CLONE' | 'SELL_GURU_CLONE';
 
-export type GuruReasonCode = 'GURU_BUILD' | 'GURU_REBALANCE' | 'GURU_SWITCH_EXIT' | 'GURU_RESIZE';
+export type GuruReasonCode = 'GURU_BUILD' | 'GURU_REBALANCE' | 'GURU_SWITCH_EXIT' | 'GURU_RESIZE' | 'GURU_STOP_LOSS';
 
 export interface GuruQuoteView {
   price: number;
@@ -80,11 +85,32 @@ export interface GuruApplyResult {
   amount: number;
 }
 
+export interface GuruRiskInput {
+  /** 켜져 있으면 이 % 하락 종목을 판다(예: 15). null·미지정이면 손절 없음. */
+  stopLossPct?: number | null;
+  /** true 면 신규 매수를 만들지 않는다(MDD 서킷브레이커). 매도는 그대로. */
+  blockBuys?: boolean;
+  /** 손절 뒤 재매수 금지 종목(쿨다운). 목표에서 빠진다. */
+  noBuy?: string[];
+}
+
+export interface GuruRiskOutcome {
+  /** 손절로 판 종목. */
+  stopLoss: { ticker: string; pnlPct: number; amount: number; price: number }[];
+  /** 서킷브레이커로 만들지 않은 매수 시그널 수와 금액 합. */
+  blockedBuyCount: number;
+  blockedBuyUsd: number;
+  /** 쿨다운 때문에 목표에서 빠진 종목. */
+  cooldownSkipped: string[];
+}
+
 export interface GuruPlanInput {
   cash: number;
   positions: Position[];
   quotes: Record<string, GuruQuoteView | undefined>;
   targets: GuruTarget[];
+  /** 리스크 가드(손절·MDD 차단·쿨다운) — 없으면 예전과 같이 순수 추종. */
+  risk?: GuruRiskInput;
   /**
    * 투자 비중(0~1). 시그널 사유 문구에만 쓴다 — 목표 비중 자체는 targets 에 이미 반영돼 있다.
    */
@@ -101,6 +127,8 @@ export interface GuruPlanResult {
   /** 목표대로 맞춘 뒤의 주식 평가액과 현금 비중(%) — 화면 표기용. */
   plannedStockPct: number;
   plannedCashPct: number;
+  /** 리스크 가드가 실제로 한 일 — 화면·러너 보고서용. */
+  risk: GuruRiskOutcome;
 }
 
 export function isGuruTrack(track: string | undefined | null): track is GuruTrack {
@@ -185,6 +213,10 @@ export function applyGuruSignal(book: GuruBook, input: GuruApplyInput): GuruAppl
   return { ok: true, cash: cash - take, positions: next, amount: take };
 }
 
+function riskOutcome(out: GuruRiskOutcome): GuruRiskOutcome {
+  return { ...out, cooldownSkipped: [...new Set(out.cooldownSkipped.map((t) => t.toUpperCase()))] };
+}
+
 /**
  * 한 번의 스캔에서 만들 시그널 목록.
  * 순서: ① 목표에 없는 이전 구루 종목 청산 ② 목표 초과 매도 ③ 부족분 매수.
@@ -202,7 +234,18 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
   let book: GuruBook = { cash: Number(input.cash) || 0, positions: prunePositions(clonePositions(input.positions), prices) };
   const signals: GuruSignal[] = [];
   const nav = guruNav(book, prices);
-  const targetSum = input.targets.reduce((s, t) => s + t.weight, 0);
+
+  // ---- 리스크 가드 설정 ----
+  const riskOut: GuruRiskOutcome = { stopLoss: [], blockedBuyCount: 0, blockedBuyUsd: 0, cooldownSkipped: [] };
+  const stopLossPct = Number.isFinite(input.risk?.stopLossPct) ? Number(input.risk?.stopLossPct) : null;
+  const noBuy = new Set((input.risk?.noBuy ?? []).map((t) => t.toUpperCase()));
+  // 쿨다운 종목은 목표에서 뺀다 — 목표에 남겨 두면 다음 스캔이 그 종목을 다시 산다.
+  const targets = input.targets.filter((t) => {
+    if (!noBuy.has(t.ticker.toUpperCase())) return true;
+    riskOut.cooldownSkipped.push(t.ticker);
+    return false;
+  });
+  const targetSum = targets.reduce((s, t) => s + t.weight, 0);
   const band = Math.max(0.01 * nav, MIN_ORDER_USD);
 
   const push = (draft: {
@@ -244,7 +287,30 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     return true;
   };
 
-  const targetOf = (ticker: string) => input.targets.find((t) => t.ticker === ticker);
+  const targetOf = (ticker: string) => targets.find((t) => t.ticker === ticker);
+
+  // ---- ⓪ 손절 — 평단 대비 stopLossPct% 아래로 내려온 종목만 판다 ----
+  if (stopLossPct !== null && stopLossPct > 0) {
+    for (const pos of clonePositions(book.positions)) {
+      const price = prices[pos.ticker];
+      const entry = Number(pos.entryPrice) || 0;
+      if (!(price > 0) || !(entry > 0)) continue;
+      const pnlPct = (price / entry - 1) * 100;
+      if (pnlPct > -stopLossPct + 1e-9) continue;
+      const amount = (Number(pos.shares) || 0) * price;
+      const sold = push({
+        action: 'SELL_GURU_CLONE',
+        ticker: pos.ticker,
+        side: 'SELL',
+        amount,
+        reasonCode: 'GURU_STOP_LOSS',
+        reasonParams: { pnlPct: round2(pnlPct), stopPct: round2(stopLossPct) },
+      });
+      if (sold) riskOut.stopLoss.push({ ticker: pos.ticker, pnlPct: round2(pnlPct), amount: round2(amount), price });
+    }
+    // 방금 판 종목을 같은 스캔에서 다시 사면 손절이 무의미하다 — 이번 스캔은 매수 제외.
+    for (const s of riskOut.stopLoss) noBuy.add(s.ticker.toUpperCase());
+  }
 
   // ---- ① 목표에 없는 이전 구루 종목 청산(구루 전환 · 목표에서 빠진 종목) ----
   for (const pos of clonePositions(book.positions)) {
@@ -260,7 +326,7 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     });
   }
 
-  if (!input.targets.length) {
+  if (!targets.length) {
     const held = guruNav({ cash: 0, positions: book.positions }, prices);
     const navNow = Math.max(1e-9, nav);
     return {
@@ -269,11 +335,12 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
       targetSum,
       plannedStockPct: (held / navNow) * 100,
       plannedCashPct: ((book.cash / navNow) * 100),
+      risk: riskOutcome(riskOut),
     };
   }
 
   // ---- ② 초과분 매도 ----
-  for (const t of input.targets) {
+  for (const t of targets) {
     const current = guruValueOf(book.positions, t.ticker, prices);
     const target = nav * t.weight;
     const over = current - target;
@@ -293,10 +360,21 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
   }
 
   // ---- ③ 부족분 매수 — 현금이 재원이다(현금이 모자라면 현금 한도까지만) ----
-  for (const t of input.targets) {
+  for (const t of targets) {
     const current = guruValueOf(book.positions, t.ticker, prices);
     const shortfall = nav * t.weight - current;
     if (shortfall < band) continue;
+    // 손절 쿨다운·재매수 금지 종목은 이번에도 사지 않는다.
+    if (noBuy.has(t.ticker.toUpperCase())) {
+      riskOut.cooldownSkipped.push(t.ticker);
+      continue;
+    }
+    // MDD 서킷브레이커 — 신규 매수만 막는다(파는 주문은 위에서 이미 나갔다).
+    if (input.risk?.blockBuys) {
+      riskOut.blockedBuyCount += 1;
+      riskOut.blockedBuyUsd += shortfall;
+      continue;
+    }
     push({
       action: 'BUY_GURU_CLONE',
       ticker: t.ticker,
@@ -318,5 +396,6 @@ export function planGuruClone(input: GuruPlanInput): GuruPlanResult {
     targetSum,
     plannedStockPct: (stock / navNow) * 100,
     plannedCashPct: (book.cash / navNow) * 100,
+    risk: riskOutcome(riskOut),
   };
 }

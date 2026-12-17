@@ -38,16 +38,19 @@ import {
   type TradeMode,
 } from '../src/lib/autoTrade/runner';
 import { DEFAULT_GURU_ID, GURU_IDS, clampGuruAllocation, guruById, guruTickers, normalizeGuruId } from '../src/data/gurus';
+import { parseAutoTradeConfig, type AutoTradeConfig } from '../src/lib/autoTradeConfig';
 
 const env = process.env;
 const STATE_SECRET = env.STATE_SECRET ?? '';
 const SUMMARY_DETAIL: 'full' | 'minimal' = (env.SUMMARY_DETAIL ?? '').toLowerCase() === 'minimal' ? 'minimal' : 'full';
-/** 워크플로 YAML 은 GitHub App 권한 때문에 못 고칠 수 있다 — 저장소의 설정 파일로도 바꿀 수 있게 둔다. */
-function readRepoConfig(): { guruId?: string; allocationPct?: number } {
+/**
+ * 저장소 설정(앱과 같은 모양) — 구루·투자 비중·리스크 가드.
+ * 앱 엔진 화면/설정의 '설정 JSON 내보내기'가 이 파일에 그대로 붙는 형식을 만든다.
+ */
+function readRepoConfig(): Partial<AutoTradeConfig> {
   try {
     const raw = fs.readFileSync(path.join(process.cwd(), 'auto-trade.config.json'), 'utf8');
-    const parsed = JSON.parse(raw) as { guruId?: string; allocationPct?: number };
-    return parsed ?? {};
+    return parseAutoTradeConfig(JSON.parse(raw)) ?? {};
   } catch {
     return {};
   }
@@ -56,9 +59,19 @@ const REPO_CONFIG = readRepoConfig();
 const GURU_ID_RAW = normalizeGuruId((env.GURU_ID ?? REPO_CONFIG.guruId ?? DEFAULT_GURU_ID).trim());
 const GURU_ID = GURU_IDS.includes(GURU_ID_RAW) ? GURU_ID_RAW : DEFAULT_GURU_ID;
 const ALLOC_PCT = clampGuruAllocation(env.ALLOC_PCT ?? REPO_CONFIG.allocationPct ?? 100);
+/** 리스크 가드 — Secret(STOP_LOSS_PCT / MDD_PCT)이 있으면 그쪽이 우선한다. */
+const STOP_LOSS_PCT = numberOrNull(env.STOP_LOSS_PCT) ?? (REPO_CONFIG.risk?.stopLoss.enabled ? REPO_CONFIG.risk.stopLoss.pct : null);
+const MDD_PCT = numberOrNull(env.MDD_PCT) ?? (REPO_CONFIG.risk?.mdd.enabled ? REPO_CONFIG.risk.mdd.pct : null);
 const BASE_STATE_PATH = env.AUTO_TRADE_STATE || path.join('.state', 'auto_trade.json');
 const STATE_PATH = STATE_SECRET ? `${BASE_STATE_PATH}.enc` : BASE_STATE_PATH;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 환경변수 숫자 — 비었거나 0 이하면 null(가드 끔). */
+function numberOrNull(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 function fail(message: string): never {
   const summary = env.GITHUB_STEP_SUMMARY;
@@ -254,7 +267,7 @@ async function main(): Promise<void> {
   const guru = guruById(GURU_ID);
 
   console.log(
-    `ApexQuant guru auto-trade · guru=${guru.id} · alloc=${ALLOC_PCT}% · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`,
+    `ApexQuant guru auto-trade · guru=${guru.id} · alloc=${ALLOC_PCT}% · stopLoss=${STOP_LOSS_PCT ?? 'off'} · mdd=${MDD_PCT ?? 'off'} · provider=${provider} · mode=${tradeMode} · ${now.toISOString()}`,
   );
 
   const adapter = buildAdapter(provider);
@@ -311,6 +324,7 @@ async function main(): Promise<void> {
     market,
     guru,
     allocationPct: ALLOC_PCT,
+    risk: { stopLossPct: STOP_LOSS_PCT, mddPct: MDD_PCT },
     broker,
     adapter,
     submit: tradeMode === 'LIVE' && adapter ? (intent) => submitWithPolling(adapter, intent) : undefined,

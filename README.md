@@ -99,7 +99,8 @@ Pro: **$4.99/mo · $29.99/yr · $59.99 lifetime**.
 `.github/workflows/auto-trade.yml` runs `scripts/auto_trade.ts` on US market days (four UTC crons resolved
 to an open slot 09:30–12:00 ET and a close slot 14:30–16:00 ET, once per slot; weekends, NYSE holidays and
 13:00 early closes skipped). The runner uses **the same guru engine** (`planGuruClone`) with
-`GURU_ID` + `ALLOC_PCT` (env or `auto-trade.config.json`), refuses to trade on partial/fallback quotes,
+`GURU_ID` + `ALLOC_PCT` and the risk guard (stop-loss / account MDD) from env or `auto-trade.config.json`
+(Settings → *Unattended engine config* exports that file), refuses to trade on partial/fallback quotes,
 sends sells first, caps buys by cash and `MAX_ORDER_USD`, reconciles against the broker in LIVE mode and
 writes the audit table to the **GitHub Step Summary**. `TRADE_MODE=DRY_RUN` by default.
 See **[AUTO_TRADE_SETUP.md](./AUTO_TRADE_SETUP.md)**.
@@ -177,5 +178,7 @@ No keystore, API key or secret is committed.
   라이브러리 '자세히'에서 비중·13F 금액·분기 증감·6분기 추이·예상 평단가·괴리율까지 볼 수 있습니다.
 - **백테스트**: 핵심 북은 2015~2026 클론 백테스트(100% 순수)를, 나머지는 미리 계산된 13F 수익률을
   보여 줍니다 — 앱에서 매번 새로 돌리지 않습니다. 사후 편향 고지는 카드에 그대로 남깁니다.
-- **자동매매**: GitHub Actions 가 같은 엔진으로 `GURU_ID`·`ALLOC_PCT`(또는 `auto-trade.config.json`)
-  대로 주문합니다. 기본은 DRY_RUN.
+- **리스크 가드**(0.2.3): 개별 종목 손절선(기본 −15%, 30일 재매수 금지)과 계좌 MDD 서킷브레이커
+  (기본 −20%, 신규 매수만 차단)를 켜고 %를 바꿀 수 있습니다. 스캔·러너·백테스트가 같은 규칙을 씁니다.
+- **자동매매**: GitHub Actions 가 같은 엔진·같은 리스크 가드로 `GURU_ID`·`ALLOC_PCT`·`risk`
+  (또는 `auto-trade.config.json`) 대로 주문합니다. 기본은 DRY_RUN.

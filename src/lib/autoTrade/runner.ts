@@ -7,11 +7,14 @@
  *   · 시장 세션(미국 동부시간·휴장일·조기폐장)을 판정하고, 같은 슬롯은 하루 한 번만 돈다.
  *   · 시그널을 주문 의도로 바꿔 매도 먼저, 매수는 현금·주문 상한 안에서만 보낸다.
  *   · DRY_RUN 은 주문을 보내지 않고 의도만 감사 로그에 남긴다. LIVE 만 어댑터로 전송한다.
+ *   · 앱의 리스크 가드도 같은 규칙으로 돌린다(2026-12-17) — 손절선(평단 대비 %)과
+ *     계좌 MDD 서킷브레이커(고점 대비 %)를 `auto-trade.config.json` 에서 받는다.
  *   · 파일·네트워크·비밀값은 이 모듈에 없다(CLI 가 주입한다) — 단위 테스트가 쉽도록.
  */
 import { MIN_ORDER_USD, isDriftOrder, portfolioValue, type Position } from '../../engine/portfolio';
 import { applyGuruSignal, planGuruClone, type GuruQuoteView, type GuruSignal } from '../../engine/guruClone';
 import { guruAssetClassOf, guruSectorOf, guruTargets, type GuruProfile } from '../../data/gurus';
+import { activeCooldowns, drawdownPct, STOP_COOLDOWN_DAYS } from '../strategy';
 import type { MarketData } from '../quotes';
 import type { BrokerAdapter, OrderIntent, OrderResult } from '../broker';
 
@@ -51,6 +54,8 @@ export interface AutoTradeState {
   cashUsd: number;
   positions: Position[];
   hwm: number;
+  /** 손절로 판 종목 — 쿨다운 동안 다시 사지 않는다(앱 Book.stoppedOut 과 같은 모양). */
+  stoppedOut?: Record<string, { at: number; price?: number }>;
   /** 'YYYY-MM-DD:open' → 마지막 실행 시각(ISO). 같은 슬롯 중복 실행 방지. */
   slotRuns: Record<string, string>;
   lastRunAt: string | null;
@@ -64,6 +69,7 @@ export function emptyState(cashUsd: number, now = new Date()): AutoTradeState {
     cashUsd,
     positions: [],
     hwm: cashUsd,
+    stoppedOut: {},
     slotRuns: {},
     lastRunAt: null,
     createdAt: now.toISOString(),
@@ -317,6 +323,15 @@ export interface RunInput {
   guru: GuruProfile;
   /** 투자 비중(%) — 내 자금 중 이 전략에 넣는 비율. 나머지는 현금. */
   allocationPct: number;
+  /**
+   * 리스크 가드 — 앱 설정(auto-trade.config.json 의 risk)과 같은 값.
+   * null/미지정이면 그 가드는 꺼진 것으로 본다.
+   */
+  risk?: {
+    stopLossPct?: number | null;
+    mddPct?: number | null;
+    cooldownDays?: number;
+  };
   /** LIVE 에서는 필수 — 시작 시 화해용. */
   broker?: BrokerSnapshot | null;
   adapter?: BrokerAdapter | null;
@@ -364,6 +379,16 @@ export interface RunReport {
   intents: OrderOutcome[];
   /** 미세 변동·최소 금액 때문에 내보내지 않았거나, 현금이 모자라 건너뛴 주문. */
   skippedOrders: SkippedOrder[];
+  /** 리스크 가드가 이번 실행에서 한 일. */
+  risk: {
+    stopLossPct: number | null;
+    mddPct: number | null;
+    drawdownPct: number;
+    breached: boolean;
+    stopLoss: string[];
+    blockedBuys: number;
+    cooldowns: string[];
+  };
   warnings: string[];
 }
 
@@ -397,6 +422,15 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     signals: 0,
     intents: [],
     skippedOrders: [],
+    risk: {
+      stopLossPct: null,
+      mddPct: null,
+      drawdownPct: 0,
+      breached: false,
+      stopLoss: [],
+      blockedBuys: 0,
+      cooldowns: [],
+    },
     warnings: [],
   };
 
@@ -436,6 +470,15 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
   }
 
   const navBefore = portfolioValue(state.cashUsd, state.positions, prices);
+  // 리스크 가드 — 앱과 같은 기준(전일 고점 대비 낙폭, 평단 대비 손절선, 손절 쿨다운).
+  const stopLossPct = Number.isFinite(input.risk?.stopLossPct as number) ? Number(input.risk?.stopLossPct) : null;
+  const mddPct = Number.isFinite(input.risk?.mddPct as number) ? Number(input.risk?.mddPct) : null;
+  const dd = drawdownPct(navBefore, state.hwm);
+  const breached = mddPct !== null && -dd >= mddPct;
+  const cooldownDays = Number.isFinite(input.risk?.cooldownDays as number)
+    ? Number(input.risk?.cooldownDays)
+    : STOP_COOLDOWN_DAYS;
+  const cooldowns = activeCooldowns(state.stoppedOut ?? {}, input.now.getTime());
   const plan = planGuruClone({
     cash: state.cashUsd,
     positions: state.positions,
@@ -443,8 +486,26 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     targets: guruTargets(input.guru, input.allocationPct),
     allocationRatio: input.allocationPct / 100,
     now: input.now,
+    risk: {
+      stopLossPct,
+      blockBuys: breached,
+      noBuy: cooldowns.map((c) => c.ticker),
+    },
   });
   base.signals = plan.signals.length;
+  base.risk = {
+    stopLossPct,
+    mddPct,
+    drawdownPct: round2(dd),
+    breached,
+    stopLoss: plan.risk.stopLoss.map((x) => x.ticker),
+    blockedBuys: plan.risk.blockedBuyCount,
+    cooldowns: plan.risk.cooldownSkipped,
+  };
+  if (breached) {
+    log(`[risk] 낙폭 ${dd.toFixed(2)}% — MDD 한도 ${mddPct}% 도달, 신규 매수 차단`);
+  }
+  for (const s of plan.risk.stopLoss) log(`[risk] 손절 ${s.ticker} ${s.pnlPct}% → 매도 $${s.amount}`);
 
   const liveCash = input.tradeMode === 'LIVE' && input.broker ? input.broker.cashUsd : state.cashUsd;
   const planOrdersResult = planOrdersDetailed(plan.signals, prices, {
@@ -519,6 +580,17 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     if (res.ok && res.amount > 0) live = { cash: res.cash, positions: res.positions };
   }
 
+  // 손절로 실제 매도된 종목은 쿨다운에 넣는다(앱 Book.stoppedOut 과 같은 규칙).
+  const stoppedOut: Record<string, { at: number; price?: number }> = { ...(state.stoppedOut ?? {}) };
+  for (const o of outcomes) {
+    const isStop = o.ok && plan.risk.stopLoss.some((x) => x.ticker === o.ticker);
+    if (isStop) stoppedOut[o.ticker] = { at: input.now.getTime(), price: o.filledPrice ?? o.price };
+  }
+  const cooldownCutoff = input.now.getTime() - cooldownDays * 24 * 3600 * 1000;
+  for (const [ticker, v] of Object.entries(stoppedOut)) {
+    if (!Number.isFinite(v?.at) || v.at < cooldownCutoff) delete stoppedOut[ticker];
+  }
+
   const nowIso = new Date().toISOString();
   const orders = [
     ...state.orders,
@@ -545,6 +617,7 @@ export async function runAutoTrade(input: RunInput): Promise<RunResult> {
     cashUsd: live.cash,
     positions: live.positions,
     hwm: Math.max(state.hwm, nav),
+    stoppedOut,
     slotRuns: pruneSlots({ ...state.slotRuns, [slotKey]: nowIso }, input.now),
     lastRunAt: nowIso,
     orders,
@@ -620,6 +693,7 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
     lines.push(`| Positions | ${report.positions.length} |`);
     lines.push(`| Signals | ${report.signals} |`);
     lines.push(`| Orders | ${report.intents.length} |`);
+    lines.push(`| Risk | SL ${report.risk.stopLossPct === null ? 'off' : 'on'} · MDD ${report.risk.mddPct === null ? 'off' : 'on'} · DD ${report.risk.drawdownPct.toFixed(2)}% · breaker ${report.risk.breached ? 'ON' : 'off'} |`);
     lines.push('');
     lines.push('## 주문 상태');
     if (!report.intents.length) lines.push('_시그널 없음_');
@@ -649,6 +723,13 @@ export function renderSummary(report: RunReport, detail: 'full' | 'minimal' = 'f
       lines.push(`| ${p.ticker} | ${p.shares} | $${p.price.toFixed(2)} | $${p.value.toLocaleString('en-US')} | ${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(2)}% |`);
     }
   }
+  lines.push('');
+  lines.push('## 리스크 가드');
+  lines.push(
+    `| Stop-loss | MDD | DD now | Breaker | Exits | Held back |\n|---|---|---:|---|---:|---:|\n| ${report.risk.stopLossPct === null ? 'off' : `−${report.risk.stopLossPct}%`} | ${report.risk.mddPct === null ? 'off' : `−${report.risk.mddPct}%`} | ${report.risk.drawdownPct.toFixed(2)}% | ${report.risk.breached ? 'ON' : 'off'} | ${report.risk.stopLoss.length} | ${report.risk.blockedBuys} |`,
+  );
+  if (report.risk.stopLoss.length) lines.push(`\n- 손절 매도: ${report.risk.stopLoss.join(', ')}`);
+  if (report.risk.cooldowns.length) lines.push(`- 쿨다운(재매수 금지): ${report.risk.cooldowns.join(', ')}`);
   lines.push('');
   lines.push('## 주문');
   if (!report.intents.length) lines.push('_시그널 없음_');

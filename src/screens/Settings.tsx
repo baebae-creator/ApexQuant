@@ -11,8 +11,10 @@ import { Icon } from '../components/Icon';
 import { AllocationPicker } from '../components/AllocationPicker';
 import { GuruCard } from '../components/GuruCard';
 import { ExecutionPolicy } from '../components/ExecutionPolicy';
+import { RiskControls } from '../components/RiskControls';
+import { AutoTradeSync } from '../components/AutoTradeSync';
 
-const VERSION = '0.2.1'; // app.json·package.json 과 같은 값으로 둔다.
+const VERSION = '0.2.3'; // app.json·package.json 과 같은 값으로 둔다.
 
 export function SettingsScreen() {
   const {
@@ -97,12 +99,19 @@ export function SettingsScreen() {
         </Card>
       </View>
 
-      {/* 전략 — 구루 하나 + 투자 비중 + 실행 정책 */}
+      {/* 전략 — 구루 하나 + 투자 비중 + 리스크 가드 + 실행 정책 */}
       <View style={{ marginTop: 18 }}>
         <SectionTitle label={t('settings.strategySel').toUpperCase()} />
         <GuruCard />
         <AllocationPicker />
+        <RiskControls />
         <ExecutionPolicy />
+      </View>
+
+      {/* 무인 엔진 — 앱 설정을 저장소 auto-trade.config.json 으로 내보낸다 */}
+      <View style={{ marginTop: 18 }}>
+        <SectionTitle label={t('autoTrade.title').toUpperCase()} />
+        <AutoTradeSync />
       </View>
 
       {/* 정보 */}

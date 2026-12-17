@@ -270,3 +270,71 @@ test('renderSummary: 구루·비중·NAV·주문이 보인다', async () => {
   assert.match(md, /AAPL/);
   assert.match(md, /BUY_GURU_CLONE/);
 });
+
+// ---------------------------------------------------------------------------
+// 리스크 가드 (2026-12-17) — 손절선·MDD 서킷브레이커가 러너에서도 실제로 돈다
+// ---------------------------------------------------------------------------
+test('리스크: 손절선을 밑돈 종목은 러너가 팔고 쿨다운에 넣는다', async () => {
+  const state = stateWith([pos('AAPL', 100, 100)], 50_000);
+  const result = await runAutoTrade({
+    now: OPEN_MONDAY,
+    provider: 'alpaca_paper',
+    tradeMode: 'DRY_RUN',
+    force: false,
+    state,
+    // AAPL 평단 100 → 70 (−30%) : 손절선 −15% 를 밑돈다.
+    market: marketFixture({ AAPL: { price: 70 } }, { AAPL: 70, KO: 50 }),
+    guru: GURU,
+    allocationPct: 100,
+    risk: { stopLossPct: 15, mddPct: null },
+    caps: { minOrderNotional: 10, maxOrderUsd: 0 },
+  });
+  const sells = result.report.intents.filter((i) => i.side === 'SELL' && i.ticker === 'AAPL');
+  assert.equal(sells.length, 1);
+  assert.deepEqual(result.report.risk.stopLoss, ['AAPL']);
+  assert.equal(result.report.risk.breached, false);
+  // 판 종목은 상태의 쿨다운에 기록된다 — 다음 실행은 다시 사지 않는다.
+  assert.ok(result.state.stoppedOut?.AAPL);
+  assert.equal(result.state.positions.some((p) => p.ticker === 'AAPL'), false);
+});
+
+test('리스크: 낙폭이 MDD 한도를 넘으면 신규 매수를 만들지 않는다', async () => {
+  const state = stateWith([pos('KO', 100, 100)], 10_000); // KO 100주 @100 = 10,000, 현금 10,000
+  const result = await runAutoTrade({
+    now: OPEN_MONDAY,
+    provider: 'alpaca_paper',
+    tradeMode: 'DRY_RUN',
+    force: false,
+    state: { ...state, hwm: 100_000 },
+    market: marketFixture({ KO: { price: 50 } }, { AAPL: 100, KO: 50 }), // 낙폭 −80%
+    guru: GURU,
+    allocationPct: 100,
+    risk: { stopLossPct: null, mddPct: 20 },
+    caps: { minOrderNotional: 10, maxOrderUsd: 0 },
+  });
+  assert.equal(result.report.risk.breached, true);
+  assert.ok(result.report.risk.blockedBuys >= 1);
+  assert.equal(result.report.intents.filter((i) => i.side === 'BUY').length, 0);
+  // 매도(여기서는 없음)는 막지 않는다 — 주문 수는 0 이고 상태는 그대로.
+  assert.equal(result.state.positions.length, 1);
+});
+
+test('리스크: 가드를 끄면(null) 예전처럼 순수 추종한다', async () => {
+  const state = stateWith([pos('AAPL', 100, 100)], 50_000);
+  const result = await runAutoTrade({
+    now: OPEN_MONDAY,
+    provider: 'alpaca_paper',
+    tradeMode: 'DRY_RUN',
+    force: false,
+    state,
+    market: marketFixture({ AAPL: { price: 70 } }, { AAPL: 70, KO: 50 }),
+    guru: GURU,
+    allocationPct: 100,
+    risk: { stopLossPct: null, mddPct: null },
+    caps: { minOrderNotional: 10, maxOrderUsd: 0 },
+  });
+  assert.deepEqual(result.report.risk.stopLoss, []);
+  assert.equal(result.report.risk.breached, false);
+  // AAPL 은 목표 50% 로 오히려 더 산다(손절 없음).
+  assert.ok(result.report.intents.some((i) => i.side === 'BUY' && i.ticker === 'AAPL'));
+});

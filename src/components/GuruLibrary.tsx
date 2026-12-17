@@ -42,7 +42,9 @@ const CHANGE_TONE: Record<string, 'green' | 'red' | 'neutral' | 'blue'> = {
  * 구루 전략 라이브러리 — 구루픽(gurufollow)과 같은 실사 사진 + 전체 포트폴리오.
  *
  * · 종류 칩(13F · 행동주의 13D · 내부자 Form 4 · 컨센서스) + 검색(이름·펀드·티커·발행사)
- * · 정렬 — 백테스트 CAGR(기본) · 샤프 · 13F 금액 · 최신 공시 · 이름
+ * · 정렬 — **13F 금액(기본)** · 백테스트 CAGR · 샤프 · 최신 공시 · 이름
+ *   (2026-12-17: CAGR 기본을 13F 규모로 바꿨다. 지금의 승자를 과거에 미리 알았다고 가정한
+ *    백테스트 수치가 국부펀드·연금을 맨 위에 올려 '좋은 구루'로 오해하게 만들었기 때문이다.)
  * · 카드마다 **장기 백테스트(2015~2026 CAGR·MDD·샤프)** 를 바로 보여 준다(내 투자 비중 환산 포함).
  * · 따라가기 → store.requestGuru — 기존 보유 중 새 북에 없는 종목은 매도 동의 확인 창을 거친다.
  * · 자세히 → 그 구루의 **전체 보유**(비중·13F 금액·증감·예상 평단가·괴리율·6분기 추이)와
@@ -55,7 +57,7 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
   const [open, setOpen] = useState(defaultOpen);
   const [kind, setKind] = useState<GuruKind | 'ALL'>('ALL');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<SortKey>('CAGR');
+  const [sort, setSort] = useState<SortKey>('SIZE');
   const [compare, setCompare] = useState<string[]>([]);
   const [detail, setDetail] = useState<string | null>(null);
 
@@ -130,15 +132,31 @@ export function GuruLibrary({ defaultOpen = false }: { defaultOpen?: boolean }) 
             ))}
           </View>
 
-          {/* 정렬 — 백테스트 성과순이 기본 */}
+          {/* 정렬 — 13F 공시 규모순이 기본(사후 편향이 없는 사실) */}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
             <Text style={[T.meta, { fontSize: 9.5 }]}>SORT</Text>
+            <Chip label={t('guru.sortSize')} on={sort === 'SIZE'} onPress={() => setSort('SIZE')} small />
             <Chip label={t('guru.sortCagr')} on={sort === 'CAGR'} onPress={() => setSort('CAGR')} small />
             <Chip label={t('guru.sortSharpe')} on={sort === 'SHARPE'} onPress={() => setSort('SHARPE')} small />
-            <Chip label={t('guru.sortSize')} on={sort === 'SIZE'} onPress={() => setSort('SIZE')} small />
             <Chip label={t('guru.sortRecent')} on={sort === 'RECENT'} onPress={() => setSort('RECENT')} small />
             <Chip label={t('guru.sortName')} on={sort === 'NAME'} onPress={() => setSort('NAME')} small />
           </View>
+
+          {/* 편향 고지 — 성과 정렬을 고른 순간에만 강조해 보여 준다 */}
+          <Text
+            style={[
+              T.meta,
+              {
+                fontSize: 9,
+                lineHeight: 13,
+                marginTop: 6,
+                color: sort === 'CAGR' || sort === 'SHARPE' ? C.amberBright : C.textFaint,
+              },
+            ]}
+            numberOfLines={3}
+          >
+            {sort === 'CAGR' || sort === 'SHARPE' ? t('guru.biasNotice') : t('guru.sortDefaultNote')}
+          </Text>
 
           {compare.length >= 2 ? <ComparePanel ids={compare} onClear={() => setCompare([])} /> : null}
 

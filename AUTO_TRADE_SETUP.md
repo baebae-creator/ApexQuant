@@ -54,6 +54,22 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다. 방어 슬�
 
 ---
 
+### 전략 설정 파일 (앱과 같은 값)
+
+앱 **Settings → Unattended engine config → Export config JSON** 이 아래 모양을 만들어 줍니다.
+저장소 루트의 `auto-trade.config.json` 에 그대로 붙여 넣으면 러너가 그 값으로 돕니다.
+
+```json
+{
+  "guruId": "buffett",
+  "allocationPct": 100,
+  "risk": { "stopLoss": { "enabled": true, "pct": 15 }, "mdd": { "enabled": true, "pct": 20 } }
+}
+```
+
+우선순위: Secret(`GURU_ID`·`ALLOC_PCT`·`STOP_LOSS_PCT`·`MDD_PCT`) → 설정 파일 → 기본값.
+`TRADE_MODE` 는 여전히 `DRY_RUN` 기본입니다 — 이 파일은 전략 값만 바꿉니다.
+
 ## 3. GitHub Secrets
 
 저장소 → **Settings → Secrets and variables → Actions → New repository secret**.
@@ -62,6 +78,8 @@ Alpaca 또는 한국투자증권(KIS) 계좌로 주문을 냅니다. 방어 슬�
 |---|---|---|---|
 | `GURU_ID` | — | `buffett` 등 구루 id | 따라갈 구루. 없으면 `auto-trade.config.json` → 기본 `buffett` |
 | `ALLOC_PCT` | — | `100` | 내 자금 중 이 전략에 넣는 비율(%). 나머지는 현금. 없으면 설정 파일 → 100 |
+| `STOP_LOSS_PCT` | — | `15` | 개별 종목 손절선(%). 평단 대비 이만큼 빠지면 그 종목만 매도. `0` 이면 끔 |
+| `MDD_PCT` | — | `20` | 계좌 고점 대비 낙폭 서킷브레이커(%). 도달하면 신규 매수 차단. `0` 이면 끔 |
 | `BROKER_PROVIDER` | ✅ | `alpaca_paper` / `alpaca_live` / `kis_paper` / `kis_live` | 어느 계좌로 보낼지 |
 | `TRADE_MODE` | ✅ | `DRY_RUN` / `LIVE` | **기본 DRY_RUN.** LIVE 로 바꿔야 실제 주문 |
 | `ALPACA_KEY_ID` | Alpaca | — | Paper/Live 키 |
