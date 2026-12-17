@@ -50,9 +50,31 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, "scripts", "sec", ".cache")
 DEFAULT_OUT = os.path.join(ROOT, "src", "data", "gurus13f.generated.json")
 
-# SEC 는 연락처가 담긴 User-Agent 를 요구한다. Secret 이 **비어 있는 문자열**로 들어오는 경우가 있어
-# `.get(key, default)` 만 쓰면 UA 가 빈 값이 되고, SEC 가 모든 요청을 거부한다(2026-12-17 Actions 실패 원인).
-USER_AGENT = (os.environ.get("SEC_USER_AGENT") or "ApexQuant research app (contact: qkdehdeld@gmail.com)").strip()
+# SEC 는 연락처가 담긴 User-Agent 를 요구한다. Secret(SEC_USER_AGENT)은 비어 있거나, 한글·줄바꿈처럼
+# HTTP 헤더에 못 쓰는 문자가 섞여 있을 수 있다 — 그대로 넣으면 urllib 이 "Invalid header value" 로
+# 모든 요청을 거부해 83명 전원이 '13F 없음'이 된다(2026-12-17 Actions 실패 원인).
+# 그래서 값이 헤더로 쓸 수 없으면 저장소 공용 연락처 UA 로 내려간다.
+FALLBACK_UA = "ApexQuant research app (contact: qkdehdeld@gmail.com)"
+
+
+def safe_user_agent(raw: str | None) -> tuple[str, str]:
+    """(헤더로 쓸 UA, 어디서 왔는지) — 쓸 수 없는 값은 버린다."""
+    cand = (raw or "").strip()
+    if not cand:
+        return FALLBACK_UA, "default(empty)"
+    try:
+        cand.encode("latin-1")
+    except UnicodeEncodeError:
+        return FALLBACK_UA, "default(non-ASCII secret)"
+    if any(ord(c) < 32 or ord(c) == 127 for c in cand):
+        return FALLBACK_UA, "default(control chars in secret)"
+    # SEC 권장 형식: 앱/회사 이름 + 연락처 이메일
+    if "@" not in cand:
+        return f"{cand} (contact: qkdehdeld@gmail.com)", "secret(+contact)"
+    return cand, "secret"
+
+
+USER_AGENT, USER_AGENT_SOURCE = safe_user_agent(os.environ.get("SEC_USER_AGENT"))
 RATE_LIMIT = 0.15  # seconds between SEC requests (≤ 6.6 req/s)
 # 제출목록·index.json 같은 변경 가능 문서의 캐시 유효시간(초). 기본 6시간.
 CACHE_TTL = int(os.environ.get("SEC_CACHE_TTL", str(6 * 3600)))
@@ -1223,7 +1245,7 @@ def main() -> int:
     guru_list = [g for g in GURUS if not only or g["id"] in only]
 
     started = time.time()
-    print("SEC EDGAR 13F 수집 시작", flush=True)
+    print(f"SEC EDGAR 13F 수집 시작 · UA {USER_AGENT_SOURCE}", flush=True)
     gurus = []
     for g in guru_list:
         print(f"  · {g['ko']} ({g['fund']})", flush=True)
@@ -1238,7 +1260,7 @@ def main() -> int:
     with_data = [g for g in gurus if g.get("holdings")]
     if len(with_data) < 10 and not only:
         print(f"!! 13F 데이터를 가진 구루가 {len(with_data)}명뿐입니다. 최소 10명이 필요합니다.", file=sys.stderr)
-        print(f"!! User-Agent: {USER_AGENT!r}", file=sys.stderr)
+        print(f"!! User-Agent 출처: {USER_AGENT_SOURCE} · 연락처 포함: {'@' in USER_AGENT}", file=sys.stderr)
         for w in WARNINGS[:5]:
             print(f"!! {w}", file=sys.stderr)
         return 2
