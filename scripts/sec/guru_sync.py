@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""ApexQuant — SEC EDGAR 구루 데이터 동기화.
+"""ApexQuant — (구버전) SEC EDGAR 구루 데이터 동기화.
+
+⚠️ 2026-12-17 부로 **앱은 이 스크립트의 출력(`src/data/gurus.generated.json`)을 읽지 않는다.**
+   앱이 읽는 파일은 `gurus13f.generated.json`(13F·13D) 과 `form4.generated.json`(Form 4) 이고,
+   그것을 만드는 것은 `scripts/sec/fetch_sec_13f.py` · `scripts/sec/guru_form4_sync.py` 다.
+   `.github/workflows/guru-sync.yml` 도 그 두 스크립트를 돌린다. 이 파일은 19명 목록·
+   13D·Form 4를 한 번에 보던 옛 흐름의 기록으로 남겨 둔다(새 작업에 쓰지 않는다).
 
 SEC EDGAR 무료 API(data.sec.gov / www.sec.gov/Archives)만 쓴다. 가짜 종목은 만들지 않는다.
 
